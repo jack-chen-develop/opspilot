@@ -1,0 +1,532 @@
+"""
+核心 OpsAgent 模块：封装 MCP Client 会话、流式 ReAct 循环、Human-in-the-loop 审批、
+上下文防膨胀裁剪以及工具调用轨迹（供自动化评测使用）。
+"""
+
+import inspect
+import json
+import logging
+import sys
+import time
+from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
+from typing import Any
+
+# 屏蔽底层 HTTP 客户端的 INFO 请求日志，保持终端输出清爽
+for _logger_name in ("httpx", "httpx2", "httpcore", "httpcore2", "openai"):
+    logging.getLogger(_logger_name).setLevel(logging.WARNING)
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from openai import AsyncOpenAI
+
+from ops_agent.audit import write_audit_log
+from ops_agent.config import AppSettings, load_settings
+from ops_agent.providers import ProviderConfig, load_providers_store
+
+SENSITIVE_TOOLS = {"restart_service", "restart_docker_container", "run_ssh_command"}
+MAX_HISTORY_MESSAGES = 16
+MAX_OLD_TOOL_MSG_CHARS = 350
+
+# 零额外 LLM 成本的动态工具路由分组（只把当前问题相关的工具发给模型，大幅降低每轮输入 Token）
+TOOL_ROUTE_RULES: list[tuple[tuple[str, ...], set[str]]] = [
+    (
+        ("经验", "历史", "之前", "排查过", "runbook", "记住", "沉淀", "保存"),
+        {"search_runbooks", "save_runbook"},
+    ),
+    (
+        ("主机", "服务器", "哪些机", "host", "清单", "默认"),
+        {"list_hosts"},
+    ),
+    (
+        ("docker", "容器", "镜像", "caddy", "mysql", "backend", "atlas", "sparkle", "502"),
+        {"check_docker_status", "check_docker_stats", "read_docker_logs", "restart_docker_container"},
+    ),
+    (
+        ("巡检", "健康", "内存", "磁盘", "cpu", "负载", "swap", "uptime"),
+        {"check_system_health", "check_docker_status", "check_docker_stats"},
+    ),
+    (
+        ("进程", "非docker", "非 docker", "ps", "挖矿"),
+        {"list_processes", "check_system_health"},
+    ),
+    (
+        ("端口", "监听", "port", "ss", "netstat"),
+        {"check_listening_ports"},
+    ),
+    (
+        ("服务", "systemd", "nginx", "redis", "重启"),
+        {"check_service_status", "restart_service", "restart_docker_container"},
+    ),
+    (
+        ("日志", "log", "/var/", "/etc/", "文件", "读取"),
+        {"read_remote_log", "read_docker_logs"},
+    ),
+    (
+        ("执行", "命令", "清理", "cmd", "shell", "df", "du", "prune"),
+        {"run_ssh_command"},
+    ),
+    (
+        ("趋势", "历史指标", "对比", "增长", "波动", "history", "metric"),
+        {"query_metric_history"},
+    ),
+    (
+        ("mysql", "redis", "数据库", "慢查询", "连接数", "缓存", "db", "innodb", "大key"),
+        {"diagnose_mysql", "diagnose_redis", "check_docker_status"},
+    ),
+]
+
+
+def _slim_json_schema(schema: dict) -> dict:
+    """移除 JSON Schema 中对模型无用的 title 等冗余元数据，直接压缩输入 Token。"""
+    cleaned = {}
+    for k, v in schema.items():
+        if k == "title":
+            continue
+        if isinstance(v, dict):
+            cleaned[k] = _slim_json_schema(v)
+        elif isinstance(v, list):
+            cleaned[k] = [_slim_json_schema(i) if isinstance(i, dict) else i for i in v]
+        else:
+            cleaned[k] = v
+    return cleaned
+
+
+@dataclass
+class TokenUsage:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    cached_tokens: int = 0
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.completion_tokens
+
+    def add(self, prompt: int, completion: int, cached: int = 0) -> None:
+        self.prompt_tokens += prompt
+        self.completion_tokens += completion
+        self.cached_tokens += cached
+
+
+@dataclass
+class ToolCallTrace:
+    tool_name: str
+    args: dict
+    sensitive: bool
+    approved: bool
+    duration_ms: int
+    output: str
+
+
+@dataclass
+class AgentTurnResult:
+    answer: str
+    tool_traces: list[ToolCallTrace] = field(default_factory=list)
+    total_duration_ms: int = 0
+    usage: TokenUsage = field(default_factory=TokenUsage)
+
+
+def default_cli_approval(tool_name: str, args: dict) -> bool:
+    print("\n" + "!" * 60)
+    print("⚠️  [人工审批拦截] 模型申请执行敏感变更操作！")
+    print(f"    工具名称：{tool_name}")
+    print(f"    传入参数：{json.dumps(args, ensure_ascii=False)}")
+    print("!" * 60)
+    try:
+        answer = input("是否允许执行？输入 y 确认放行，其他任意键拒绝 [y/N]：").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer == "y"
+
+
+class OpsAgent:
+    """支持 async with 生命周期管理的多主机运维 MCP Agent。"""
+
+    def __init__(
+        self,
+        settings: AppSettings | None = None,
+        approval_callback: Callable[[str, dict], bool | Awaitable[bool]] | None = None,
+        enable_thinking: bool = False,
+        verbose: bool = True,
+    ) -> None:
+        self.settings = settings or load_settings()
+        self.store = load_providers_store()
+        active_provider = self.store.get_active()
+        self.active_provider_id = active_provider.id
+        self.client = AsyncOpenAI(
+            api_key=active_provider.resolve_api_key() or self.settings.openai_api_key,
+            base_url=active_provider.base_url or self.settings.openai_base_url,
+        )
+        self.model = active_provider.model or self.settings.openai_model
+        self.approval_callback = approval_callback or default_cli_approval
+        self.enable_thinking = enable_thinking
+        self.verbose = verbose
+
+        self._exit_stack = AsyncExitStack()
+        self.session: ClientSession | None = None
+        self.openai_tools: list[dict] = []
+        self.tool_descriptions: dict[str, str] = {}
+        self.prompt_names: list[str] = []
+        self.messages: list[dict] = []
+        self.session_usage = TokenUsage()
+
+    def reload_provider(self, provider_id: str | None = None) -> ProviderConfig:
+        """热切换 AI 供应商/模型（不中断 MCP 连接、不丢失当前对话历史）。"""
+        self.store = load_providers_store()
+        if provider_id:
+            if provider_id not in self.store.providers:
+                raise ValueError(f"未知模型配置: {provider_id}")
+            self.store.active_provider = provider_id
+        active = self.store.get_active()
+        self.active_provider_id = active.id
+        self.client = AsyncOpenAI(
+            api_key=active.resolve_api_key(),
+            base_url=active.base_url,
+        )
+        self.model = active.model
+        return active
+
+    async def compact_context(self, keep_recent: int = 4) -> dict:
+        """
+        智能上下文压缩：
+        用指定的压缩模型把较早的历史对话与工具输出总结为一段高密度摘要，
+        保留 system + 摘要 + 最近 keep_recent 条消息，大幅降低后续 Token 消耗且不失忆。
+        """
+        before_count = len(self.messages)
+        if before_count <= keep_recent + 2:
+            return {
+                "compacted": False,
+                "before_messages": before_count,
+                "after_messages": before_count,
+                "summary": "",
+                "message": "当前对话较短，暂无需压缩。",
+            }
+
+        system_msg = self.messages[0]
+        old_slice = self.messages[1:-keep_recent]
+        recent_slice = self.messages[-keep_recent:]
+
+        # 构造待压缩文本（避免把超长原始 JSON 全部塞进去）
+        transcript_lines = []
+        for m in old_slice:
+            role = m.get("role", "unknown")
+            content = str(m.get("content") or "")
+            if len(content) > 600:
+                content = content[:600] + "..."
+            if m.get("tool_calls"):
+                calls = [tc.get("function", {}).get("name") for tc in m["tool_calls"]]
+                transcript_lines.append(f"[{role}] called tools: {calls}")
+            elif content:
+                transcript_lines.append(f"[{role}] {content}")
+
+        compact_cfg = self.store.get_compact()
+        compact_client = AsyncOpenAI(
+            api_key=compact_cfg.resolve_api_key(),
+            base_url=compact_cfg.base_url,
+        )
+
+        resp = await compact_client.chat.completions.create(
+            model=compact_cfg.model,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "请将以下运维对话历史压缩为一段不超过 250 字的精炼中文/英文要点摘要，"
+                        "务必保留：涉及的主机 ID、已查明的关键指标/故障结论、已执行的变更或拒绝的操作。"
+                    ),
+                },
+                {"role": "user", "content": "\n".join(transcript_lines)},
+            ],
+            temperature=0.1,
+            extra_body={"thinking": {"type": "disabled"}},
+        )
+        summary = (resp.choices[0].message.content or "").strip()
+
+        summary_msg = {
+            "role": "system",
+            "content": f"[历史对话压缩摘要]\n{summary}",
+        }
+        self.messages = [system_msg, summary_msg] + recent_slice
+        return {
+            "compacted": True,
+            "before_messages": before_count,
+            "after_messages": len(self.messages),
+            "compact_model": compact_cfg.model,
+            "summary": summary,
+        }
+
+    async def __aenter__(self) -> "OpsAgent":
+        server_params = StdioServerParameters(
+            command=sys.executable,
+            args=["-m", "ops_agent.mcp_server"],
+        )
+        read_stream, write_stream = await self._exit_stack.enter_async_context(stdio_client(server_params))
+        self.session = await self._exit_stack.enter_async_context(ClientSession(read_stream, write_stream))
+        await self.session.initialize()
+
+        tools_resp = await self.session.list_tools()
+        prompts_resp = await self.session.list_prompts()
+        self.prompt_names = [p.name for p in prompts_resp.prompts]
+
+        self.openai_tools = []
+        self.tool_descriptions = {}
+        for tool in tools_resp.tools:
+            desc = tool.description or ""
+            self.tool_descriptions[tool.name] = desc
+            raw_schema = getattr(tool, "input_schema", None) or getattr(tool, "inputSchema", {})
+            self.openai_tools.append(
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": desc,
+                        "parameters": _slim_json_schema(raw_schema),
+                    },
+                }
+            )
+
+        self.reset_conversation()
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        await self._exit_stack.aclose()
+
+    def reset_conversation(self) -> None:
+        self.messages = [
+            {
+                "role": "system",
+                "content": (
+                    "你是 Linux 多主机运维 Agent。原则："
+                    "1.先调只读工具查真实数据再回答；"
+                    "2.固定工具不够时可用 run_ssh_command（写清 reason，会触发人工审批）；"
+                    "3.回答简洁结构化。"
+                ),
+            }
+        ]
+
+    def _select_tools_for_turn(self, user_question: str) -> list[dict]:
+        """根据问题意图动态筛选最小工具子集，避免每轮携带全部 14 个工具 Schema 浪费 Token。"""
+        q = user_question.lower()
+        selected_names: set[str] = set()
+
+        for keywords, tool_names in TOOL_ROUTE_RULES:
+            if any(kw in q for kw in keywords):
+                selected_names.update(tool_names)
+
+        # 未命中任何特定意图时，回退到全量工具，保证零漏召回
+        if not selected_names:
+            return self.openai_tools
+
+        # 保留当前对话历史上已经调用过的工具，确保上下文连贯
+        for msg in self.messages:
+            for tc in msg.get("tool_calls") or []:
+                name = tc.get("function", {}).get("name")
+                if name:
+                    selected_names.add(name)
+
+        return [t for t in self.openai_tools if t["function"]["name"] in selected_names]
+
+    def is_sensitive_tool(self, tool_name: str) -> bool:
+        return tool_name in SENSITIVE_TOOLS or "[敏感操作]" in self.tool_descriptions.get(tool_name, "")
+
+    def _compact_history(self) -> None:
+        """上下文防膨胀：压缩较早轮次中冗长的工具原始输出，并限制历史消息总数。"""
+        if len(self.messages) <= 8:
+            return
+        # 保留 system + 最近 6 条原样，更早的 tool 消息截断为简短摘要
+        for msg in self.messages[1:-6]:
+            if msg.get("role") == "tool" and isinstance(msg.get("content"), str):
+                if len(msg["content"]) > MAX_OLD_TOOL_MSG_CHARS:
+                    msg["content"] = msg["content"][:MAX_OLD_TOOL_MSG_CHARS] + "\n...(历史工具输出已压缩)"
+        if len(self.messages) > MAX_HISTORY_MESSAGES:
+            self.messages = [self.messages[0]] + self.messages[-(MAX_HISTORY_MESSAGES - 1):]
+
+    @staticmethod
+    def _extract_tool_text(call_result) -> str:
+        parts = []
+        for block in call_result.content:
+            text = getattr(block, "text", None)
+            parts.append(text if text is not None else str(block))
+        return "\n".join(parts) if parts else "(工具未返回内容)"
+
+    async def get_inspection_prompt(self, host: str = "") -> str:
+        assert self.session is not None
+        args = {"host": host} if host else {}
+        resp = await self.session.get_prompt("daily_inspection", arguments=args)
+        return resp.messages[0].content.text
+
+    async def ask(
+        self,
+        user_question: str,
+        max_steps: int = 8,
+        on_token: Callable[[str], Awaitable[Any]] | None = None,
+        on_tool_start: Callable[[str, dict], Awaitable[Any]] | None = None,
+        on_tool_end: Callable[[ToolCallTrace], Awaitable[Any]] | None = None,
+        on_route: Callable[[list[str], int], Awaitable[Any]] | None = None,
+    ) -> AgentTurnResult:
+        assert self.session is not None
+        turn_start = time.perf_counter()
+        # 如果开启了自动上下文压缩且历史消息超过阈值，先自动做一次摘要压缩
+        if self.store.auto_compact_enabled and len(self.messages) >= self.store.auto_compact_threshold:
+            try:
+                await self.compact_context(keep_recent=4)
+            except Exception:
+                self._compact_history()
+        else:
+            self._compact_history()
+        self.messages.append({"role": "user", "content": user_question})
+        traces: list[ToolCallTrace] = []
+        turn_usage = TokenUsage()
+        final_answer = ""
+        active_tools = self._select_tools_for_turn(user_question)
+        active_names = [t["function"]["name"] for t in active_tools]
+        if on_route is not None:
+            await on_route(active_names, len(self.openai_tools))
+        if self.verbose and len(active_tools) < len(self.openai_tools):
+            print(f"[省Token路由] 本轮仅挂载 {len(active_tools)}/{len(self.openai_tools)} 个相关工具: {active_names}")
+
+        for step in range(1, max_steps + 1):
+            if self.verbose:
+                print(f"\n--- [第 {step} 轮思考] ---")
+
+            stream = await self.client.chat.completions.create(
+                model=self.model,
+                messages=self.messages,
+                tools=active_tools,
+                temperature=0.2,
+                stream=True,
+                stream_options={"include_usage": True},
+                extra_body={"thinking": {"type": "enabled" if self.enable_thinking else "disabled"}},
+            )
+
+            content_parts: list[str] = []
+            tool_calls_map: dict[int, dict] = {}
+            printed_thinking = False
+            printed_header = False
+
+            async for chunk in stream:
+                usage_obj = getattr(chunk, "usage", None)
+                if usage_obj is not None:
+                    p_tok = getattr(usage_obj, "prompt_tokens", 0) or 0
+                    c_tok = getattr(usage_obj, "completion_tokens", 0) or 0
+                    details = getattr(usage_obj, "prompt_tokens_details", None)
+                    cached = getattr(details, "cached_tokens", 0) or 0 if details else 0
+                    turn_usage.add(p_tok, c_tok, cached)
+                    self.session_usage.add(p_tok, c_tok, cached)
+
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
+
+                reasoning = getattr(delta, "reasoning_content", None)
+                if reasoning and self.verbose:
+                    if not printed_thinking:
+                        print("[深度思考] ", end="", flush=True)
+                        printed_thinking = True
+                    print(reasoning, end="", flush=True)
+
+                if delta.content:
+                    if on_token is not None:
+                        await on_token(delta.content)
+                    if self.verbose:
+                        if printed_thinking and not printed_header:
+                            print()
+                        if not printed_header:
+                            print("助手：", end="", flush=True)
+                            printed_header = True
+                        print(delta.content, end="", flush=True)
+                    content_parts.append(delta.content)
+
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        idx = tc.index
+                        if idx not in tool_calls_map:
+                            tool_calls_map[idx] = {
+                                "id": "",
+                                "type": "function",
+                                "function": {"name": "", "arguments": ""},
+                            }
+                        if tc.id:
+                            tool_calls_map[idx]["id"] += tc.id
+                        if tc.function and tc.function.name:
+                            tool_calls_map[idx]["function"]["name"] += tc.function.name
+                        if tc.function and tc.function.arguments:
+                            tool_calls_map[idx]["function"]["arguments"] += tc.function.arguments
+
+            if self.verbose and printed_header:
+                print()
+
+            full_content = "".join(content_parts)
+            tool_calls = [tool_calls_map[i] for i in sorted(tool_calls_map.keys())]
+
+            if not tool_calls:
+                final_answer = full_content
+                self.messages.append({"role": "assistant", "content": full_content})
+                break
+
+            self.messages.append(
+                {
+                    "role": "assistant",
+                    "content": full_content or None,
+                    "tool_calls": tool_calls,
+                }
+            )
+
+            for tc in tool_calls:
+                tool_name = tc["function"]["name"]
+                raw_args = tc["function"]["arguments"] or "{}"
+                args = json.loads(raw_args)
+                sensitive = self.is_sensitive_tool(tool_name)
+
+                if sensitive:
+                    res_approval = self.approval_callback(tool_name, args)
+                    approved = await res_approval if inspect.isawaitable(res_approval) else bool(res_approval)
+                    if not approved:
+                        tool_output = f"操作已取消：运维人员拒绝执行敏感工具 {tool_name}({args})。"
+                        if self.verbose:
+                            print(f"[已拒绝] {tool_output}")
+                        write_audit_log(self.model, tool_name, args, True, False, 0, tool_output)
+                        trace = ToolCallTrace(tool_name, args, True, False, 0, tool_output)
+                        traces.append(trace)
+                        if on_tool_end is not None:
+                            await on_tool_end(trace)
+                        self.messages.append({"role": "tool", "tool_call_id": tc["id"], "content": tool_output})
+                        continue
+
+                if on_tool_start is not None:
+                    await on_tool_start(tool_name, args)
+                if self.verbose:
+                    print(f"[MCP call_tool] {tool_name}({json.dumps(args, ensure_ascii=False)})")
+
+                t0 = time.perf_counter()
+                result = await self.session.call_tool(tool_name, args)
+                duration_ms = int((time.perf_counter() - t0) * 1000)
+                tool_output = self._extract_tool_text(result)
+
+                preview = tool_output.replace("\n", " | ")
+                if len(preview) > 140:
+                    preview = preview[:140] + "..."
+                if self.verbose:
+                    print(f"[MCP 返回] ({duration_ms}ms) {preview}")
+
+                write_audit_log(self.model, tool_name, args, sensitive, True, duration_ms, preview)
+                trace = ToolCallTrace(tool_name, args, sensitive, True, duration_ms, tool_output)
+                traces.append(trace)
+                if on_tool_end is not None:
+                    await on_tool_end(trace)
+                self.messages.append({"role": "tool", "tool_call_id": tc["id"], "content": tool_output})
+
+        total_ms = int((time.perf_counter() - turn_start) * 1000)
+        if self.verbose and turn_usage.total_tokens > 0:
+            cache_note = f", 缓存命中 {turn_usage.cached_tokens}" if turn_usage.cached_tokens else ""
+            print(
+                f"\n[Token] 本轮: 输入 {turn_usage.prompt_tokens} / 输出 {turn_usage.completion_tokens}"
+                f"{cache_note} | 本次会话累计: {self.session_usage.total_tokens}"
+            )
+        return AgentTurnResult(
+            answer=final_answer,
+            tool_traces=traces,
+            total_duration_ms=total_ms,
+            usage=turn_usage,
+        )

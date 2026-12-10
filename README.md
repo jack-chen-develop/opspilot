@@ -1,0 +1,155 @@
+# OpsPilot — Multi-Host Linux Ops AI Agent & MCP Server
+
+An engineering-first, zero-black-box **AI Ops Agent + Standard MCP (Model Context Protocol)** console for Linux & Docker servers.  
+Run it as a **Linear-style Dark Web Dashboard** (with EN / 中文 i18n, persistent multi-session memory, hot model switching), a **CLI assistant**, an **Alert-to-RCA webhook responder**, or mount its **17-tool MCP Server** directly into Cursor, Cherry Studio, LibreChat, or Claude Desktop.
+
+---
+
+## Key Features
+
+- **Standard MCP Architecture (17 Built-in Tools)**: Native OpenAI SDK + official MCP SDK (`stdio` & `streamable-http`), zero heavy agent framework bloat.
+- **72% Lower Input Token Cost**:
+  - Zero-LLM-cost **Dynamic Tool Routing** (only attaches 2–6 relevant tools per turn instead of all 17 schemas)
+  - JSON Schema metadata stripping (`title` removal) + head/tail output folding
+  - **Smart Context Compaction (`/compact` & auto-threshold)** using a configurable lightweight model — slashes tokens without losing session memory
+- **Multi-Host SSH Connection Pool & SQLite History**:
+  - Persistent pooled SSH sessions per `host_id` with keepalive & auto-reconnect (~100ms repeat calls)
+  - Automatic metric snapshots stored in SQLite (`data/opspilot.db`) + `query_metric_history` trend tool
+  - Read-only **MySQL & Redis diagnostics** over existing SSH tunnels (no public DB ports exposed)
+- **4-Layer Production Security Guardrails**:
+  1. **Automatic Secret Redaction (`redactor.py`)**: Scrubs private keys, API keys (`sk-...`), `Bearer` tokens, DB passwords, and secret env vars to `[REDACTED]` *before* any SSH output reaches an LLM.
+  2. Path & systemd service whitelists + `shlex.quote` injection defense.
+  3. Hard-coded destructive command blacklist (`rm -rf /`, `mkfs`, `dd`, fork bombs).
+  4. **Human-in-the-loop Approval** for all sensitive actions (`run_ssh_command`, `restart_service`, `restart_docker_container`) + immutable `audit.jsonl` trail.
+- **Modern Monochrome Web Console (`React + Vite + Tailwind + FastAPI`)**:
+  - Linear/Vercel-inspired dark UI with **EN / 中文 i18n** toggle
+  - **Built-in Web SSH Terminal (`xterm.js` + WebSocket PTY)**: Open a full interactive Linux shell (`vim`, `top`, `tail -f`) on any host right in the browser, with 1-click **"Send to AI"** to diagnose live terminal output
+  - **Multi-Session Persistent Memory** (SQLite-backed conversations with auto-titling)
+  - **Multi-Provider & API Key Manager** (hot-switch between GLM, DeepSeek, Qwen, Ollama, or custom OpenAI endpoints with masked keys & 1-click connectivity test)
+- **Proactive Ops: Scheduled Inspection & Alert-to-RCA Webhook**:
+  - Pydantic structured inspection (`GREEN / YELLOW / RED`) with Feishu / DingTalk / WeCom webhook alerts
+  - `POST /api/webhook/alert` automatically investigates incoming monitoring alerts in a read-only session and pushes the RCA report
+- **Self-Evolving Runbook Memory & Automated Eval Suite**:
+  - Persists confirmed troubleshooting knowledge (`memory/runbooks.json`) and recalls it automatically
+  - 9-case automated regression eval (`python main.py eval`) verifying tool choice, args, path guards, and HITL blocking
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Web Dashboard / CLI / Alert Webhook] --> API[FastAPI + OpsAgent<br/>Dynamic Routing · Compaction · HITL]
+    API <-->|MCP JSON-RPC| MCP[ops_agent.mcp_server<br/>17 Ops / DB / Memory Tools]
+    API <-->|OpenAI Protocol| LLM[Multi-Provider LLMs<br/>GLM · DeepSeek · Qwen · Ollama]
+    MCP --> RED[Secret Redactor<br/>Auto-Mask Keys & Passwords]
+    RED <--> POOL[SSHConnectionPool<br/>Multi-Host Persistent Sessions]
+    POOL <--> H1[Linux / Docker Hosts]
+    API <--> DB[(SQLite: Sessions & Metrics)]
+    MCP <--> RB[(Runbooks Memory)]
+    API --> AU[(audit.jsonl)]
+    API --> WH[Feishu / DingTalk / WeCom]
+```
+
+---
+
+## Token Optimization Benchmark
+
+Measured on a real troubleshooting query (`"之前我们排查过 caddy 报 502 的问题吗？怎么处理的？"`, model: `glm-5.3-flash`):
+
+| Metric | Before (All Tools) | After (Dynamic Routing + Slim Schema) | Delta |
+|---|---:|---:|---:|
+| Prompt Tokens | 5,046 | **1,370** | **-72.8%** |
+| Total Tokens | 5,179 | **1,505** | **-70.9%** |
+| 9-Case Eval Pass Rate | 100% | **100% (9/9)** | No loss |
+
+---
+
+## Quick Start
+
+### 1. Install Backend & Build Frontend
+```bash
+python -m venv .venv
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+# Linux / macOS: source .venv/bin/activate
+
+pip install -r requirements.txt
+
+# Build the React Web Console
+cd web && npm install && npm run build && cd ..
+```
+
+### 2. Configure `.env` and `config/hosts.json`
+```bash
+cp .env.example .env
+cp config/hosts.example.json config/hosts.json
+```
+- Fill in your initial LLM credentials and host SSH passwords in `.env` (or manage additional AI providers directly in the Web UI under **Models & Settings**).
+- Configure your Linux hosts in `config/hosts.json` (reference password env var names via `password_env`, never plaintext).
+
+### 3. Launch
+```bash
+# Modern Web Ops Console (http://localhost:8000)
+python main.py web
+
+# Interactive CLI Chat (/hosts /inspect /compact /memory /audit /tokens /think /reset)
+python main.py chat
+
+# One-shot structured inspection across all enabled hosts
+python main.py inspect
+
+# Scheduled daily inspection daemon
+python main.py schedule --daily 09:00
+
+# Run automated 9-case evaluation suite
+python main.py eval
+```
+
+---
+
+## Alert-to-RCA Webhook Example
+
+Trigger automated read-only root-cause analysis from Prometheus, Uptime Kuma, or any monitoring script:
+
+```bash
+curl -X POST http://localhost:8000/api/webhook/alert \
+  -H "Content-Type: application/json" \
+  -d '{
+    "host_id": "test-01",
+    "alert_name": "HighDiskUsage",
+    "severity": "WARNING",
+    "message": "Root partition / exceeded 80% disk usage",
+    "notify": true,
+    "sync": false
+  }'
+```
+
+---
+
+## Use as a Standalone MCP Server
+
+Connect `ops_agent.mcp_server` directly in **Cursor / Cherry Studio / LibreChat / Claude Desktop**:
+
+```json
+{
+  "mcpServers": {
+    "opspilot": {
+      "command": "D:/Agent/aiMcp/.venv/Scripts/python.exe",
+      "args": ["-m", "ops_agent.mcp_server"],
+      "cwd": "D:/Agent/aiMcp"
+    }
+  }
+}
+```
+
+Or run in remote Streamable HTTP mode:
+```bash
+python main.py server --http
+```
+
+---
+
+## License
+
+[MIT License](LICENSE)

@@ -1,0 +1,22 @@
+# Python 虚拟环境与缓存
+.venv/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+
+# 前端依赖与构建产物
+web/node_modules/
+web/dist/
+
+# 密钥与主机敏感配置（绝对不要提交到 Git）
+.env
+config/hosts.json
+config/providers.json
+
+# 本地运行数据（审计日志、个人经验库、SQLite 数据库、Chainlit 临时文件）
+audit.jsonl
+memory/
+data/
+.files/
+.chainlit/translations/

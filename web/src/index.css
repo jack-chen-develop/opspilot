@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background-color: #09090b;
+    color: #e4e4e7;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  code, pre {
+    font-family: "JetBrains Mono", "Geist Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* Linear / Vercel style Markdown prose */
+.md-content h1, .md-content h2, .md-content h3 {
+  font-weight: 600;
+  color: #fafafa;
+  letter-spacing: -0.015em;
+  margin-top: 1.1rem;
+  margin-bottom: 0.45rem;
+}
+.md-content h1 { font-size: 1.15rem; }
+.md-content h2 { font-size: 1rem; border-bottom: 1px solid #27272a; padding-bottom: 0.3rem; }
+.md-content h3 { font-size: 0.9rem; color: #e4e4e7; }
+.md-content p {
+  margin: 0.45rem 0;
+  line-height: 1.7;
+  color: #d4d4d8;
+}
+.md-content ul, .md-content ol {
+  margin: 0.4rem 0 0.4rem 1.25rem;
+  list-style-type: disc;
+  color: #d4d4d8;
+}
+.md-content ol { list-style-type: decimal; }
+.md-content li { margin: 0.22rem 0; line-height: 1.65; }
+.md-content code {
+  background: #18181b;
+  border: 1px solid #27272a;
+  padding: 0.1rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.82em;
+  color: #e4e4e7;
+}
+.md-content pre {
+  background: #0c0c0e;
+  border: 1px solid #27272a;
+  border-radius: 6px;
+  padding: 0.8rem 1rem;
+  overflow-x: auto;
+  margin: 0.65rem 0;
+}
+.md-content pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #d4d4d8;
+  font-size: 0.8rem;
+}
+.md-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 0.82rem;
+  border: 1px solid #27272a;
+}
+.md-content th {
+  background: #111113;
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  font-weight: 500;
+  color: #a1a1aa;
+  border-bottom: 1px solid #27272a;
+}
+.md-content td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid #1f1f23;
+  color: #d4d4d8;
+}
+.md-content tr:hover td {
+  background: #141417;
+}
+.md-content strong { color: #fafafa; font-weight: 600; }

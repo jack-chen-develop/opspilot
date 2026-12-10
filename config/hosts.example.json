@@ -1,0 +1,27 @@
+{
+  "default_host": "test-01",
+  "hosts": {
+    "test-01": {
+      "hostname": "192.168.1.100",
+      "port": 22,
+      "user": "root",
+      "key_path": "",
+      "password_env": "SSH_PASSWORD",
+      "description": "主测试机（Docker 容器化业务）",
+      "allowed_log_dirs": ["/var/log", "/data/logs"],
+      "allowed_services": ["nginx", "docker", "mysql", "redis"],
+      "enabled": true
+    },
+    "staging-01": {
+      "hostname": "192.168.1.101",
+      "port": 22,
+      "user": "ubuntu",
+      "key_path": "~/.ssh/id_rsa",
+      "password_env": "",
+      "description": "预发环境主机（示例，默认关闭）",
+      "allowed_log_dirs": ["/var/log"],
+      "allowed_services": ["docker", "nginx"],
+      "enabled": false
+    }
+  }
+}

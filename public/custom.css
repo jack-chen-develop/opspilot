@@ -1,0 +1,100 @@
+/* OpsPilot 现代暗色 DevOps 主题（Linear / Vercel 风格） */
+
+:root,
+.dark {
+  --background: 222 47% 7%;
+  --foreground: 213 31% 92%;
+  --card: 222 40% 10%;
+  --card-foreground: 213 31% 92%;
+  --popover: 222 40% 10%;
+  --popover-foreground: 213 31% 92%;
+  --primary: 217 91% 60%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 217 33% 15%;
+  --secondary-foreground: 210 40% 96%;
+  --muted: 217 33% 14%;
+  --muted-foreground: 215 20% 62%;
+  --accent: 217 33% 18%;
+  --accent-foreground: 210 40% 98%;
+  --border: 217 28% 18%;
+  --input: 217 28% 18%;
+  --ring: 217 91% 60%;
+  --radius: 0.75rem;
+}
+
+body {
+  font-family: "Inter", "PingFang SC", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 隐藏底部默认 Chainlit 水印，让界面更干净 */
+.watermark,
+a[href*="chainlit.io"] {
+  display: none !important;
+}
+
+/* 顶部导航栏玻璃拟态 */
+header {
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important;
+}
+
+/* 输入框质感增强 */
+#chat-input,
+textarea {
+  font-size: 14.5px !important;
+  line-height: 1.6 !important;
+}
+
+/* Markdown 表格美化 */
+.markdown-body table,
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 13.5px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+table th {
+  background: rgba(59, 130, 246, 0.12);
+  font-weight: 600;
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+table tr:hover td {
+  background: rgba(148, 163, 184, 0.05);
+}
+
+/* 代码块圆角与字体 */
+pre,
+code {
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, monospace !important;
+}
+
+pre {
+  border-radius: 10px !important;
+  border: 1px solid rgba(148, 163, 184, 0.15) !important;
+}
+
+/* 快捷 Starter 按钮悬停高亮 */
+button[id^="starter-"] {
+  border: 1px solid rgba(148, 163, 184, 0.18) !important;
+  background: rgba(30, 41, 59, 0.55) !important;
+  transition: all 0.2s ease !important;
+}
+
+button[id^="starter-"]:hover {
+  border-color: rgba(59, 130, 246, 0.65) !important;
+  background: rgba(59, 130, 246, 0.14) !important;
+  transform: translateY(-1px);
+}

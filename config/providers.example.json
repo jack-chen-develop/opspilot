@@ -1,0 +1,36 @@
+{
+  "active_provider": "zhipu-flash",
+  "compact_provider": "zhipu-flash",
+  "auto_compact_enabled": true,
+  "auto_compact_threshold": 14,
+  "providers": {
+    "zhipu-flash": {
+      "name": "Zhipu GLM-5.3-Flash",
+      "base_url": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "api_key": "",
+      "api_key_env": "OPENAI_API_KEY",
+      "model": "glm-5.3-flash"
+    },
+    "zhipu-pro": {
+      "name": "Zhipu GLM-5.4 (Deep Reasoning)",
+      "base_url": "https://open.bigmodel.cn/api/coding/paas/v4",
+      "api_key": "",
+      "api_key_env": "OPENAI_API_KEY",
+      "model": "glm-5.4"
+    },
+    "deepseek": {
+      "name": "DeepSeek Chat",
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key": "",
+      "api_key_env": "DEEPSEEK_API_KEY",
+      "model": "deepseek-chat"
+    },
+    "qwen": {
+      "name": "Alibaba Qwen Plus",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key": "",
+      "api_key_env": "QWEN_API_KEY",
+      "model": "qwen-plus"
+    }
+  }
+}

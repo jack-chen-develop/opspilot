@@ -1,0 +1,113 @@
+"""
+多主机 SSH 长连接池：按 host_id 复用 SSH 会话，支持 keepalive、线程安全锁与断线自动重连。
+"""
+
+import atexit
+import logging
+import os
+import threading
+
+import paramiko
+
+from ops_agent.config import HostConfig
+from ops_agent.redactor import redact_secrets
+
+logging.getLogger("paramiko").setLevel(logging.WARNING)
+
+# 单次工具返回最大字符数（保留首尾关键内容，中间折叠，既保信息又省 Token）
+MAX_OUTPUT_CHARS = 3000
+
+
+def _compact_output(text: str, max_chars: int = MAX_OUTPUT_CHARS) -> str:
+    if len(text) <= max_chars:
+        return text
+    head = max_chars // 2
+    tail = max_chars - head
+    omitted = len(text) - max_chars
+    return f"{text[:head]}\n\n... [中间省略 {omitted} 字符以节省 Token] ...\n\n{text[-tail:]}"
+
+
+class SSHConnectionPool:
+    def __init__(self) -> None:
+        self._clients: dict[str, paramiko.SSHClient] = {}
+        self._locks: dict[str, threading.Lock] = {}
+        self._global_lock = threading.Lock()
+
+    def _get_lock(self, host_id: str) -> threading.Lock:
+        with self._global_lock:
+            if host_id not in self._locks:
+                self._locks[host_id] = threading.Lock()
+            return self._locks[host_id]
+
+    def _is_alive(self, host_id: str) -> bool:
+        client = self._clients.get(host_id)
+        if client is None:
+            return False
+        transport = client.get_transport()
+        return transport is not None and transport.is_active()
+
+    def _connect(self, host: HostConfig) -> paramiko.SSHClient:
+        self.close_host(host.host_id)
+        ssh = paramiko.SSHClient()
+        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+        kwargs: dict = {
+            "hostname": host.hostname,
+            "port": host.port,
+            "username": host.user,
+            "timeout": 8,
+        }
+        password = host.resolve_password()
+        if host.key_path:
+            kwargs["key_filename"] = os.path.expanduser(host.key_path)
+        elif password:
+            kwargs["password"] = password
+        else:
+            kwargs["look_for_keys"] = True
+
+        ssh.connect(**kwargs)
+        transport = ssh.get_transport()
+        if transport is not None:
+            transport.set_keepalive(30)
+        self._clients[host.host_id] = ssh
+        return ssh
+
+    def exec_command(self, host: HostConfig, command: str, timeout: int = 15) -> dict:
+        if not host.hostname:
+            return {"ok": False, "error": f"主机 '{host.host_id}' 未配置 hostname。"}
+
+        lock = self._get_lock(host.host_id)
+        with lock:
+            for attempt in range(2):
+                try:
+                    ssh = self._clients[host.host_id] if self._is_alive(host.host_id) else self._connect(host)
+                    _, stdout, stderr = ssh.exec_command(command, timeout=timeout)
+                    exit_code = stdout.channel.recv_exit_status()
+                    out = _compact_output(redact_secrets(stdout.read().decode("utf-8", errors="replace").strip()))
+                    err = _compact_output(redact_secrets(stderr.read().decode("utf-8", errors="replace").strip()), 1500)
+                    return {
+                        "ok": exit_code == 0,
+                        "exit_code": exit_code,
+                        "stdout": out,
+                        "stderr": err,
+                    }
+                except Exception as e:
+                    self.close_host(host.host_id)
+                    if attempt == 1:
+                        return {"ok": False, "error": f"SSH [{host.host_id}] 连接或执行失败: {e}"}
+
+    def close_host(self, host_id: str) -> None:
+        client = self._clients.pop(host_id, None)
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+    def close_all(self) -> None:
+        for hid in list(self._clients.keys()):
+            self.close_host(hid)
+
+
+ssh_pool = SSHConnectionPool()
+atexit.register(ssh_pool.close_all)
