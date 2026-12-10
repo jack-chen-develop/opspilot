@@ -1,0 +1,159 @@
+# OpsPilot — 多主机 Linux 运维 AI Agent & MCP Server
+
+<p align="center">
+  <a href="./README.md">English</a> | <strong>简体中文</strong>
+</p>
+
+一个**不依赖黑盒框架**、从 0 到 1 工程化构建的 **AI Agent + 标准 MCP (Model Context Protocol)** 多主机运维控制台。  
+既可以作为 **Linear 极简暗色风 Web 运维工作台**（内置中英双语、多会话持久化记忆、原生 Web SSH 终端、多模型热切换）、**CLI 运维助手** 或 **告警自动根因分析（Alert-to-RCA）服务**使用，也可以直接将内置的 **17 个标准 MCP 工具**挂载到 Cursor、Cherry Studio、LibreChat、Claude Desktop 等客户端中。
+
+---
+
+## ✨ 核心特性
+
+- **标准 MCP 架构（内置 17 个运维工具）**：原生 OpenAI SDK + 官方 MCP SDK 实现完整闭环（支持 `stdio` 本地通信与 `streamable-http` 远程模式），零重型框架黑盒。
+- **实测省 72% 输入 Token**：
+  - 零额外 LLM 成本的**动态工具意图路由**（按当前问题只挂载 2~6 个相关工具，而非每轮塞入全量 17 份 Schema）
+  - JSON Schema 冗余字段剥离（移除 `title` 等无用元数据）+ 工具返回首尾折叠
+  - **智能上下文压缩（`/compact` + 自动阈值压缩）**：使用可配置的轻量小模型将早期冗长历史提炼为高密度摘要，大幅省 Token 又不失忆
+- **多主机 SSH 长连接池 & SQLite 历史趋势**：
+  - 按 `host_id` 复用 SSH 长连接（`keepalive` + 断线自动重连，同会话二次查询低至 ~100ms）
+  - 每次主机探活自动将指标快照写入 SQLite（`data/opspilot.db`），支持 `query_metric_history` 查询近 N 天资源变化趋势
+  - 内置 **MySQL / Redis 只读诊断工具**（直接复用 SSH 隧道，无需暴露数据库公网端口）
+- **四道生产级安全防线**：
+  1. **SSH 输出自动脱敏（`redactor.py`）**：在任何输出发往大模型前，自动将私钥块、API Key（`sk-...`）、`Bearer Token`、数据库连接串密码及常见密钥键值替换为 `[REDACTED]`；
+  2. 路径白名单 & systemd 服务白名单 + `shlex.quote` 防命令注入；
+  3. 高危毁灭性命令硬性黑名单（`rm -rf /`、`mkfs`、`dd`、Fork 炸弹等底层直接拦截）；
+  4. **Human-in-the-loop 人工审批拦截**：`run_ssh_command`、`restart_service`、`restart_docker_container` 强制人工审批放行，全量操作落盘 `audit.jsonl`。
+- **现代极简 Web 运维控制台（React + Vite + Tailwind + FastAPI）**：
+  - Linear / Vercel 风格暗黑极客界面，支持 **EN / 中文一键切换**
+  - **内置原生 Web SSH 终端（`xterm.js` + WebSocket PTY）**：浏览器直连任意主机真实 Linux Shell（支持 `vim`、`top`、`tail -f`、切 Tab 后台保活），选中报错内容一键 **「发给 AI 诊断」**
+  - **多会话持久化记忆**：基于 SQLite 自动保存每个会话的对话上下文、工具卡片与 Token 统计，刷新浏览器不丢失
+  - **可视化主机资产与模型管理**：支持网页端直接增删改主机（含保存前 SSH 连通性测试）及多套 AI 供应商/API Key 热切换（支持 GLM、DeepSeek、通义千问、Ollama 等，Key 自动脱敏）
+- **主动式运维：定时巡检 & 告警自动根因分析**：
+  - Pydantic 强类型结构化巡检报告（`GREEN / YELLOW / RED`），支持飞书 / 钉钉 / 企业微信 Webhook 异常推送
+  - `POST /api/webhook/alert` 接收外部监控告警，自动在独立只读会话中排查根因并推送报告
+- **运维经验库自进化 & 自动化评测套件**：
+  - 自动沉淀「现象 → 根因 → 方案」至 `memory/runbooks.json`，下次遇相似故障自动检索复用
+  - 内置 9 道自动化回归评测题（`python main.py eval`），覆盖多主机、Docker、安全越权与人工审批拦截
+
+---
+
+## 🏗️ 系统架构
+
+```mermaid
+flowchart LR
+    U[Web 控制台 / CLI / 告警 Webhook] --> API[FastAPI + OpsAgent<br/>动态省Token路由 · 上下文压缩 · HITL审批]
+    API <-->|MCP JSON-RPC| MCP[ops_agent.mcp_server<br/>17个运维 / DB / 记忆工具]
+    API <-->|OpenAI 兼容协议| LLM[多模型供应商<br/>GLM · DeepSeek · Qwen · Ollama]
+    MCP --> RED[Secret Redactor<br/>敏感密钥与密码自动脱敏]
+    RED <--> POOL[SSHConnectionPool<br/>多主机长连接池]
+    POOL <--> H1[Linux / Docker 主机集群]
+    API <--> DB[(SQLite: 多会话记忆 & 指标趋势)]
+    MCP <--> RB[(Runbooks 经验库)]
+    API --> AU[(audit.jsonl 审计日志)]
+    API --> WH[飞书 / 钉钉 / 企微 Webhook]
+```
+
+---
+
+## 📊 Token 优化实测对比
+
+以真实提问 `「之前我们排查过 caddy 报 502 的问题吗？怎么处理的？」` 为例（模型：`glm-5.3-flash`）：
+
+| 指标 | 优化前（全量工具） | 优化后（动态路由 + Schema 瘦身） | 降幅 |
+|---|---:|---:|---:|
+| 单轮输入 Token | 5,046 | **1,370** | **↓ 72.8%** |
+| 单轮总 Token | 5,179 | **1,505** | **↓ 70.9%** |
+| 9 题 Eval 评测通过率 | 100% | **100% (9/9)** | 无损 |
+
+---
+
+## 🚀 快速开始
+
+### 1. 安装后端依赖并构建前端
+```bash
+python -m venv .venv
+# Windows PowerShell
+.\.venv\Scripts\Activate.ps1
+# Linux / macOS: source .venv/bin/activate
+
+pip install -r requirements.txt
+
+# 构建 React 前端控制台
+cd web && npm install && npm run build && cd ..
+```
+
+### 2. 配置 `.env` 与主机清单
+```bash
+cp .env.example .env
+cp config/hosts.example.json config/hosts.json
+```
+- 在 `.env` 中填入初始大模型 API Key 与主机 SSH 密码（启动 Web 后也可直接在「模型与设置」「主机资产」页面可视化增删改）。
+- 在 `config/hosts.json` 中配置远程 Linux 主机。
+
+### 3. 启动运行
+```bash
+# 启动现代 Web 运维控制台（默认 http://localhost:8000）
+python main.py web
+
+# 启动终端交互式对话（支持 /hosts /inspect /compact /memory /audit /tokens /think /reset）
+python main.py chat
+
+# 执行一次全主机结构化巡检（有异常时自动发 Webhook 推送）
+python main.py inspect
+
+# 启动定时巡检守护（每天 09:00 自动巡检）
+python main.py schedule --daily 09:00
+
+# 运行 9 题自动化评测回归
+python main.py eval
+```
+
+---
+
+## 🚨 Webhook 告警自动根因分析（Alert-to-RCA）示例
+
+可直接对接 Prometheus Alertmanager、Uptime Kuma 或任意监控脚本：
+
+```bash
+curl -X POST http://localhost:8000/api/webhook/alert \
+  -H "Content-Type: application/json" \
+  -d '{
+    "host_id": "test-01",
+    "alert_name": "HighDiskUsage",
+    "severity": "WARNING",
+    "message": "Root partition / exceeded 80% disk usage",
+    "notify": true,
+    "sync": false
+  }'
+```
+
+---
+
+## 🔌 作为独立 MCP Server 接入外部客户端
+
+可直接将本项目的 MCP Server 挂载到 **Cursor / Cherry Studio / LibreChat / Claude Desktop**：
+
+```json
+{
+  "mcpServers": {
+    "opspilot": {
+      "command": "D:/Agent/aiMcp/.venv/Scripts/python.exe",
+      "args": ["-m", "ops_agent.mcp_server"],
+      "cwd": "D:/Agent/aiMcp"
+    }
+  }
+}
+```
+
+如需以远程 Streamable HTTP 模式启动：
+```bash
+python main.py server --http
+```
+
+---
+
+## 📄 开源协议
+
+[MIT License](LICENSE)

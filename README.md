@@ -1,5 +1,9 @@
 # OpsPilot — Multi-Host Linux Ops AI Agent & MCP Server
 
+<p align="center">
+  <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
+</p>
+
 An engineering-first, zero-black-box **AI Ops Agent + Standard MCP (Model Context Protocol)** console for Linux & Docker servers.  
 Run it as a **Linear-style Dark Web Dashboard** (with EN / 中文 i18n, persistent multi-session memory, hot model switching), a **CLI assistant**, an **Alert-to-RCA webhook responder**, or mount its **17-tool MCP Server** directly into Cursor, Cherry Studio, LibreChat, or Claude Desktop.
 
