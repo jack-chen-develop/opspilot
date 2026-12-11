@@ -91,9 +91,9 @@ export function ChatView({ lang, messages, isStreaming, defaultHost, onSend, onA
   }
 
   const quickPrompts = [
+    { label: t.quick_parallel, prompt: lang === 'en' ? 'Parallel inspect all hosts using subagents and compare their health, memory, disk, and Docker containers.' : '用并发子 Agent 同时巡检所有主机，对比各台主机的负载、内存、磁盘和 Docker 容器状态。' },
     { label: t.quick_inspect(defaultHost), prompt: `/inspect ${defaultHost}` },
     { label: t.quick_docker, prompt: lang === 'en' ? 'Check Docker container CPU and memory usage.' : '看看现在哪些 Docker 容器占用内存和 CPU 最多？' },
-    { label: t.quick_procs, prompt: lang === 'en' ? 'List non-Docker host processes currently running.' : '有没有什么非 Docker 的宿主机进程在执行？' },
     { label: t.quick_db, prompt: lang === 'en' ? `Diagnose MySQL and Redis status on ${defaultHost}.` : `帮我只读诊断一下 ${defaultHost} 上的 MySQL 和 Redis 状态。` },
     { label: t.quick_hitl, prompt: lang === 'en' ? `Run docker system df on ${defaultHost} to check disk usage.` : `帮我在 ${defaultHost} 上执行 docker system df 看看镜像占了多少磁盘。` },
   ]

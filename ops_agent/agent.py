@@ -24,6 +24,7 @@ from openai import AsyncOpenAI
 from ops_agent.audit import write_audit_log
 from ops_agent.config import AppSettings, load_settings
 from ops_agent.providers import ProviderConfig, load_providers_store
+from ops_agent.subagent import run_parallel_host_subagents
 
 SENSITIVE_TOOLS = {"restart_service", "restart_docker_container", "run_ssh_command"}
 MAX_HISTORY_MESSAGES = 16
@@ -75,7 +76,35 @@ TOOL_ROUTE_RULES: list[tuple[tuple[str, ...], set[str]]] = [
         ("mysql", "redis", "数据库", "慢查询", "连接数", "缓存", "db", "innodb", "大key"),
         {"diagnose_mysql", "diagnose_redis", "check_docker_status"},
     ),
+    (
+        ("所有主机", "全部主机", "多台", "对比", "并发", "all hosts", "compare", "parallel", "subagent"),
+        {"dispatch_host_subagents", "list_hosts"},
+    ),
 ]
+
+# 主 Agent 内置的 Coordinator 调度工具（用于并行派发多主机 Subagent）
+SUBAGENT_TOOL_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": "dispatch_host_subagents",
+        "description": "并发派发多个独立子 Agent 同时巡检或对比多台主机（每个子 Agent 独立上下文，仅返回精炼摘要，省 Token 且速度快）。",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "host_ids": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "目标主机 ID 列表，留空表示全部已启用主机",
+                },
+                "goal": {
+                    "type": "string",
+                    "description": "交给每个子 Agent 的巡检或排查目标",
+                },
+            },
+            "required": ["goal"],
+        },
+    },
+}
 
 
 def _slim_json_schema(schema: dict) -> dict:
@@ -285,6 +314,10 @@ class OpsAgent:
                     },
                 }
             )
+
+        # 挂载内置 Coordinator 子代理调度工具
+        self.openai_tools.append(SUBAGENT_TOOL_SCHEMA)
+        self.tool_descriptions["dispatch_host_subagents"] = SUBAGENT_TOOL_SCHEMA["function"]["description"]
 
         self.reset_conversation()
         return self
@@ -500,9 +533,19 @@ class OpsAgent:
                     print(f"[MCP call_tool] {tool_name}({json.dumps(args, ensure_ascii=False)})")
 
                 t0 = time.perf_counter()
-                result = await self.session.call_tool(tool_name, args)
+                if tool_name == "dispatch_host_subagents":
+                    tool_output = await run_parallel_host_subagents(
+                        client=self.client,
+                        model=self.model,
+                        session=self.session,
+                        all_openai_tools=self.openai_tools,
+                        host_ids=args.get("host_ids"),
+                        goal=args.get("goal") or "检查负载、内存、磁盘与 Docker 容器状态",
+                    )
+                else:
+                    result = await self.session.call_tool(tool_name, args)
+                    tool_output = self._extract_text(result) if hasattr(self, "_extract_text") else self._extract_tool_text(result)
                 duration_ms = int((time.perf_counter() - t0) * 1000)
-                tool_output = self._extract_tool_text(result)
 
                 preview = tool_output.replace("\n", " | ")
                 if len(preview) > 140:
