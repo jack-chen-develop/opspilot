@@ -9,6 +9,14 @@
 
 ---
 
+## 📸 界面预览
+
+| AI 运维控制台（流式巡检与实时 Token 统计） | 多主机资产面板 & SQLite 历史指标快照 |
+|---|---|
+| ![OpsPilot Console](./docs/screenshots/console.png) | ![OpsPilot Hosts](./docs/screenshots/hosts.png) |
+
+---
+
 ## ✨ 核心特性
 
 - **标准 MCP 架构（内置 17 个运维工具）**：原生 OpenAI SDK + 官方 MCP SDK 实现完整闭环（支持 `stdio` 本地通信与 `streamable-http` 远程模式），零重型框架黑盒。

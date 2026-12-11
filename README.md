@@ -9,6 +9,14 @@ Run it as a **Linear-style Dark Web Dashboard** (with EN / 中文 i18n, persiste
 
 ---
 
+## Screenshots
+
+| AI Ops Console (Streaming Inspection & Token Telemetry) | Multi-Host Inventory & SQLite Metric History |
+|---|---|
+| ![OpsPilot Console](./docs/screenshots/console.png) | ![OpsPilot Hosts](./docs/screenshots/hosts.png) |
+
+---
+
 ## Key Features
 
 - **Standard MCP Architecture (17 Built-in Tools)**: Native OpenAI SDK + official MCP SDK (`stdio` & `streamable-http`), zero heavy agent framework bloat.
