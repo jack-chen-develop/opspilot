@@ -1,6 +1,6 @@
 -r requirements-mcp.txt
 openai>=1.50.0
-chainlit>=2.0.0
+chainlit>=2.11.0
 opentelemetry-api==1.45.2
 opentelemetry-sdk==1.45.2
 opentelemetry-exporter-otlp-proto-grpc==1.45.2
