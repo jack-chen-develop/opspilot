@@ -1,5 +1,7 @@
 # OpsPilot — Multi-Host Linux Ops AI Agent & MCP Server
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/jack-chen-develop-opspilot-pp6hzz?v=fc8c64221c325231368dcff6b109d76d)](https://m8ven.ai/mcp/jack-chen-develop-opspilot-pp6hzz?s=readme)
+
 <p align="center">
   <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
 </p>
