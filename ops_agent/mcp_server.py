@@ -4,16 +4,21 @@
 """
 
 import json
+import os
 import posixpath
 import re
 import shlex
 import sys
+
+from mcp.types import ToolAnnotations
 
 try:
     from mcp.server.mcpserver import MCPServer
 except ImportError:
     from mcp.server.fastmcp import FastMCP as MCPServer
 
+from ops_agent.approval import ApprovalGate, KEY_ENV
+from ops_agent.audit import write_audit_log
 from ops_agent.config import HostConfig, load_inventory
 from ops_agent.memory import search_runbooks as _search_runbooks
 from ops_agent.memory import upsert_runbook as _upsert_runbook
@@ -45,6 +50,24 @@ mcp = MCPServer(
     name="multi-host-ops-mcp",
     instructions="多主机 Linux 运维巡检 MCP Server：支持主机发现、只读巡检、Docker 状态/日志排查以及受控服务重启。",
 )
+
+
+_gate = ApprovalGate(None)
+
+
+def _approval_proof():
+    try:
+        meta = mcp.get_context().request_context.meta
+    except (LookupError, ValueError):
+        return None
+    return getattr(meta, "opsApproval", None)
+
+
+def _authorize(name, **args):
+    allowed = _gate.consume(name, args, _approval_proof())
+    write_audit_log("mcp-gate", name, args, True, allowed, 0, "", "authorization")
+    if not allowed:
+        raise PermissionError("此操作需要 OpsAgent 单次人工审批，请通过 OpsAgent 发起。")
 
 
 def _resolve_host(host: str = "") -> tuple[HostConfig | None, str | None]:
@@ -91,7 +114,10 @@ def _validate_container_name(container_name: str) -> str | None:
 # 1. 多主机发现工具
 # ============================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=False,
+))
 def list_hosts() -> str:
     """列出已配置的远程主机清单及默认主机。"""
     inv = load_inventory()
@@ -115,7 +141,10 @@ def list_hosts() -> str:
 # 2. 只读巡检工具
 # ============================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def check_system_health(host: str = "") -> str:
     """检查主机负载、内存、磁盘及 CPU Top5 进程。host 留空用默认主机。"""
     cfg, err = _resolve_host(host)
@@ -134,7 +163,10 @@ def check_system_health(host: str = "") -> str:
     return f"[host={cfg.host_id} ({cfg.hostname})]\n" + res["stdout"]
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def check_docker_status(host: str = "") -> str:
     """查看所有 Docker 容器运行状态。"""
     cfg, err = _resolve_host(host)
@@ -148,7 +180,10 @@ def check_docker_status(host: str = "") -> str:
     return f"[host={cfg.host_id}]\n" + (res["stdout"] or "当前没有任何 Docker 容器。")
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def check_docker_stats(host: str = "") -> str:
     """查看运行中 Docker 容器的 CPU、内存、网络 IO 占用。"""
     cfg, err = _resolve_host(host)
@@ -166,7 +201,10 @@ def check_docker_stats(host: str = "") -> str:
     return f"[host={cfg.host_id}]\n" + (res["stdout"] or "当前没有运行中的 Docker 容器。")
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def read_docker_logs(container_name: str, lines: int = 80, keyword: str = "", host: str = "") -> str:
     """读取指定 Docker 容器末尾日志，可选 keyword 过滤。"""
     cfg, err = _resolve_host(host)
@@ -193,7 +231,10 @@ def read_docker_logs(container_name: str, lines: int = 80, keyword: str = "", ho
     )
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def list_processes(exclude_docker: bool = True, sort_by: str = "cpu", limit: int = 30, host: str = "") -> str:
     """列出宿主机进程，exclude_docker=True 时排除容器内进程，sort_by 支持 cpu/mem。"""
     cfg, err = _resolve_host(host)
@@ -224,7 +265,10 @@ def list_processes(exclude_docker: bool = True, sort_by: str = "cpu", limit: int
     return f"[host={cfg.host_id}]\n" + (res["stdout"] or "未查询到符合条件的进程。")
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def check_listening_ports(host: str = "") -> str:
     """查看主机监听中的 TCP/UDP 端口及对应进程。"""
     cfg, err = _resolve_host(host)
@@ -237,7 +281,10 @@ def check_listening_ports(host: str = "") -> str:
     return f"[host={cfg.host_id}]\n" + (res["stdout"] or "未获取到监听端口信息。")
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def check_service_status(service_name: str, host: str = "") -> str:
     """检查白名单内 systemd 服务状态。"""
     cfg, err = _resolve_host(host)
@@ -255,7 +302,10 @@ def check_service_status(service_name: str, host: str = "") -> str:
     return f"[host={cfg.host_id}]\n" + (res["stdout"] or res["stderr"] or f"未获取到服务 {service_name} 状态。")
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def read_remote_log(log_path: str, lines: int = 50, keyword: str = "", host: str = "") -> str:
     """读取白名单目录下远程日志末尾行，支持 keyword 过滤。"""
     cfg, err = _resolve_host(host)
@@ -284,9 +334,13 @@ def read_remote_log(log_path: str, lines: int = 50, keyword: str = "", host: str
 # 3. 敏感变更工具（必须经由 Agent 人工审批拦截）
 # ============================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=True,
+    idempotentHint=False, openWorldHint=True,
+))
 def restart_service(service_name: str, host: str = "") -> str:
     """[敏感操作] 重启白名单内 systemd 服务（需人工审批）。"""
+    _authorize("restart_service", host=host, service_name=service_name)
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -302,9 +356,13 @@ def restart_service(service_name: str, host: str = "") -> str:
     return f"[{cfg.host_id}] 服务 {service_name} 重启成功，当前状态：{res['stdout']}"
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=True,
+    idempotentHint=False, openWorldHint=True,
+))
 def restart_docker_container(container_name: str, host: str = "") -> str:
     """[敏感操作] 重启指定 Docker 容器并复查状态（需人工审批）。"""
+    _authorize("restart_docker_container", host=host, container_name=container_name)
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -324,13 +382,19 @@ def restart_docker_container(container_name: str, host: str = "") -> str:
     return f"[{cfg.host_id}] 容器 {container_name} 重启并复查完成：\n{res['stdout']}"
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=True,
+    idempotentHint=False, openWorldHint=True,
+))
 def run_ssh_command(command: str, reason: str, host: str = "") -> str:
     """[敏感操作] 在远程主机执行自定义 Linux 命令，需写明 reason（需人工审批）。"""
+    _authorize("run_ssh_command", host=host, command=command, reason=reason)
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
 
+    if not reason.strip():
+        return "错误：请填写执行命令的原因。"
     c_err = _validate_ssh_command(command)
     if c_err:
         return c_err
@@ -346,7 +410,10 @@ def run_ssh_command(command: str, reason: str, host: str = "") -> str:
 # 4. 运维记忆自进化工具（Runbook 经验库）
 # ============================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=False,
+))
 def search_runbooks(query: str = "") -> str:
     """检索本地运维经验库，查找历史故障与方案。"""
     entries = _search_runbooks(query=query, limit=5)
@@ -355,7 +422,10 @@ def search_runbooks(query: str = "") -> str:
     return json.dumps([e.model_dump() for e in entries], ensure_ascii=False, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=False, destructiveHint=True,
+    idempotentHint=False, openWorldHint=False,
+))
 def save_runbook(title: str, symptoms: str, root_cause: str, solution: str, host: str = "all") -> str:
     """保存故障排查经验到运维经验库。"""
     entry = _upsert_runbook(
@@ -372,7 +442,10 @@ def save_runbook(title: str, symptoms: str, root_cause: str, solution: str, host
 # 5. 巡检历史趋势 & 数据库只读诊断工具（MySQL / Redis）
 # ============================================================================
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=False,
+))
 def query_metric_history(host: str = "", days: int = 7) -> str:
     """查询主机近 N 天的历史巡检指标趋势（负载、内存%、磁盘%、容器数）。"""
     rows = _query_metric_snapshots(host_id=host, days=days, limit=30)
@@ -381,7 +454,10 @@ def query_metric_history(host: str = "", days: int = 7) -> str:
     return json.dumps(rows, ensure_ascii=False, indent=2)
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def diagnose_mysql(container_name: str = "", host: str = "") -> str:
     """只读诊断远程 MySQL 状态（连接数、活跃查询、慢查询统计），自动探测 Docker 容器或宿主机。"""
     cfg, err = _resolve_host(host)
@@ -418,7 +494,10 @@ def diagnose_mysql(container_name: str = "", host: str = "") -> str:
     return f"[host={cfg.host_id}]\n" + (res["stdout"] or res["stderr"] or "未获取到 MySQL 诊断输出。")
 
 
-@mcp.tool()
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
 def diagnose_redis(container_name: str = "", host: str = "") -> str:
     """只读诊断远程 Redis 状态（内存占用、碎片率、连接数、命中率与 Key 数量）。"""
     cfg, err = _resolve_host(host)
@@ -468,6 +547,9 @@ def daily_inspection(host: str = "") -> str:
 
 
 def run_server(http_mode: bool = False) -> None:
+    global _gate
+    key = os.environ.pop(KEY_ENV, None)
+    _gate = ApprovalGate(None if http_mode else key)
     if http_mode:
         print("以 Streamable HTTP 模式启动多主机运维 MCP Server...", file=sys.stderr)
         mcp.run(transport="streamable-http")

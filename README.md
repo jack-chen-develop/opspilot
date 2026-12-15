@@ -34,7 +34,7 @@ Run it as a **Linear-style Dark Web Dashboard** (with EN / 中文 i18n, persiste
   1. **Automatic Secret Redaction (`redactor.py`)**: Scrubs private keys, API keys (`sk-...`), `Bearer` tokens, DB passwords, and secret env vars to `[REDACTED]` *before* any SSH output reaches an LLM.
   2. Path & systemd service whitelists + `shlex.quote` injection defense.
   3. Hard-coded destructive command blacklist (`rm -rf /`, `mkfs`, `dd`, fork bombs).
-  4. **Human-in-the-loop Approval** for all sensitive actions (`run_ssh_command`, `restart_service`, `restart_docker_container`) + immutable `audit.jsonl` trail.
+  4. **Human-in-the-loop approval** in OpsAgent for `run_ssh_command`, `restart_service`, and `restart_docker_container`, with an `audit.jsonl` log. Use OpsAgent for these three tools. Its private stdio server verifies a single-use approval bound to the tool and arguments, valid for 60 seconds. Standalone stdio and HTTP sessions deny these three operations by default. Local runbook writes remain available.
 - **Modern Monochrome Web Console (`React + Vite + Tailwind + FastAPI`)**:
   - Linear/Vercel-inspired dark UI with **EN / 中文 i18n** toggle
   - **Built-in Web SSH Terminal (`xterm.js` + WebSocket PTY)**: Open a full interactive Linux shell (`vim`, `top`, `tail -f`) on any host right in the browser, with 1-click **"Send to AI"** to diagnose live terminal output

@@ -3,6 +3,7 @@
 上下文防膨胀裁剪以及工具调用轨迹（供自动化评测使用）。
 """
 
+import secrets
 import inspect
 import json
 import logging
@@ -26,7 +27,8 @@ from ops_agent.config import AppSettings, load_settings
 from ops_agent.providers import ProviderConfig, load_providers_store
 from ops_agent.subagent import run_parallel_host_subagents
 
-SENSITIVE_TOOLS = {"restart_service", "restart_docker_container", "run_ssh_command"}
+from ops_agent.approval import KEY_ENV, SENSITIVE_TOOLS, grant
+
 MAX_HISTORY_MESSAGES = 16
 MAX_OLD_TOOL_MSG_CHARS = 350
 
@@ -286,7 +288,9 @@ class OpsAgent:
         }
 
     async def __aenter__(self) -> "OpsAgent":
+        self._session_key = secrets.token_hex(32)
         server_params = StdioServerParameters(
+            env={KEY_ENV: self._session_key},
             command=sys.executable,
             args=["-m", "ops_agent.mcp_server"],
         )
@@ -512,14 +516,16 @@ class OpsAgent:
                 args = json.loads(raw_args)
                 sensitive = self.is_sensitive_tool(tool_name)
 
+                approved_args = None
                 if sensitive:
+                    approved_args = args.copy()
                     res_approval = self.approval_callback(tool_name, args)
-                    approved = await res_approval if inspect.isawaitable(res_approval) else bool(res_approval)
-                    if not approved:
+                    approved = await res_approval if inspect.isawaitable(res_approval) else res_approval
+                    if approved is not True:
                         tool_output = f"操作已取消：运维人员拒绝执行敏感工具 {tool_name}({args})。"
                         if self.verbose:
                             print(f"[已拒绝] {tool_output}")
-                        write_audit_log(self.model, tool_name, args, True, False, 0, tool_output)
+                        write_audit_log(self.model, tool_name, args, True, False, 0, tool_output, event='approval_denied')
                         trace = ToolCallTrace(tool_name, args, True, False, 0, tool_output)
                         traces.append(trace)
                         if on_tool_end is not None:
@@ -533,6 +539,7 @@ class OpsAgent:
                     print(f"[MCP call_tool] {tool_name}({json.dumps(args, ensure_ascii=False)})")
 
                 t0 = time.perf_counter()
+                event = 'tool_returned'
                 if tool_name == "dispatch_host_subagents":
                     tool_output = await run_parallel_host_subagents(
                         client=self.client,
@@ -543,7 +550,15 @@ class OpsAgent:
                         goal=args.get("goal") or "检查负载、内存、磁盘与 Docker 容器状态",
                     )
                 else:
-                    result = await self.session.call_tool(tool_name, args)
+                    if tool_name in SENSITIVE_TOOLS:
+                        if approved_args is None or approved_args != args:
+                            raise PermissionError('审批参数已更改，请重新发起审批。')
+                        meta = grant(self._session_key, tool_name, approved_args)
+                        result = await self.session.call_tool(tool_name, args, meta=meta)
+                    else:
+                        result = await self.session.call_tool(tool_name, args)
+                    if getattr(result, 'isError', False):
+                        event = 'mcp_error'
                     tool_output = self._extract_text(result) if hasattr(self, "_extract_text") else self._extract_tool_text(result)
                 duration_ms = int((time.perf_counter() - t0) * 1000)
 
@@ -553,7 +568,7 @@ class OpsAgent:
                 if self.verbose:
                     print(f"[MCP 返回] ({duration_ms}ms) {preview}")
 
-                write_audit_log(self.model, tool_name, args, sensitive, True, duration_ms, preview)
+                write_audit_log(self.model, tool_name, args, sensitive, True, duration_ms, preview, event=event)
                 trace = ToolCallTrace(tool_name, args, sensitive, True, duration_ms, tool_output)
                 traces.append(trace)
                 if on_tool_end is not None:

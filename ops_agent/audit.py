@@ -4,6 +4,9 @@
 
 import json
 from datetime import datetime
+from collections import deque
+
+from ops_agent.redactor import redact_secrets
 
 from ops_agent.config import AUDIT_LOG_PATH
 
@@ -16,17 +19,21 @@ def write_audit_log(
     approved: bool,
     duration_ms: int,
     result_preview: str,
+    event: str = "tool_returned",
 ) -> None:
     record = {
         "timestamp": datetime.now().astimezone().isoformat(timespec="seconds"),
         "host": args.get("host") or "default",
         "model": model,
+        "event": event,
         "tool": tool_name,
-        "args": args,
+        "args": {k: v if k in {"host", "lines", "limit", "days"} and type(v) in (str, int)
+                 else "[REDACTED]" for k, v in args.items()},
         "sensitive": sensitive,
         "approved": approved,
         "duration_ms": duration_ms,
-        "result_preview": result_preview[:200],
+        "result_preview": "[REDACTED]" if sensitive or tool_name == "save_runbook"
+                          else redact_secrets(result_preview)[:200],
     }
     with AUDIT_LOG_PATH.open("a", encoding="utf-8") as f:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
@@ -35,7 +42,10 @@ def write_audit_log(
 def read_recent_audit_logs(count: int = 10) -> list[dict]:
     if not AUDIT_LOG_PATH.exists():
         return []
-    lines = AUDIT_LOG_PATH.read_text(encoding="utf-8").splitlines()[-count:]
+    if count <= 0:
+        return []
+    with AUDIT_LOG_PATH.open(encoding="utf-8") as stream:
+        lines = deque(stream, maxlen=count)
     return [json.loads(line) for line in lines if line.strip()]
 
 

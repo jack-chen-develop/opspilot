@@ -32,7 +32,7 @@
   1. **SSH 输出自动脱敏（`redactor.py`）**：在任何输出发往大模型前，自动将私钥块、API Key（`sk-...`）、`Bearer Token`、数据库连接串密码及常见密钥键值替换为 `[REDACTED]`；
   2. 路径白名单 & systemd 服务白名单 + `shlex.quote` 防命令注入；
   3. 高危毁灭性命令硬性黑名单（`rm -rf /`、`mkfs`、`dd`、Fork 炸弹等底层直接拦截）；
-  4. **Human-in-the-loop 人工审批拦截**：`run_ssh_command`、`restart_service`、`restart_docker_container` 强制人工审批放行，全量操作落盘 `audit.jsonl`。
+  4. **人工审批**。OpsAgent 对 `run_ssh_command`、`restart_service` 和 `restart_docker_container` 要求人工审批，并记录 `audit.jsonl`。请通过 OpsAgent 使用这三个工具。其专用 stdio 服务会核对工具名和参数，授权在 60 秒内仅可使用一次。独立 stdio 和 HTTP 服务默认拒绝这三类操作，仍可写入本地经验库。
 - **现代极简 Web 运维控制台（React + Vite + Tailwind + FastAPI）**：
   - Linear / Vercel 风格暗黑极客界面，支持 **EN / 中文一键切换**
   - **内置原生 Web SSH 终端（`xterm.js` + WebSocket PTY）**：浏览器直连任意主机真实 Linux Shell（支持 `vim`、`top`、`tail -f`、切 Tab 后台保活），选中报错内容一键 **「发给 AI 诊断」**
