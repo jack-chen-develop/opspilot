@@ -9,6 +9,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
+from ops_agent.credentials import seal, unseal, write_config
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -22,7 +24,7 @@ class HostConfig(BaseModel):
     port: int = 22
     user: str = "root"
     key_path: str = ""
-    password: str = ""
+    password: str = Field(default="", repr=False)
     password_env: str = ""
     description: str = ""
     allowed_log_dirs: list[str] = Field(default_factory=lambda: ["/var/log"])
@@ -80,7 +82,7 @@ def load_inventory() -> HostsInventory:
         raw = json.loads(HOSTS_CONFIG_PATH.read_text(encoding="utf-8"))
         hosts: dict[str, HostConfig] = {}
         for hid, data in raw.get("hosts", {}).items():
-            hosts[hid] = HostConfig(host_id=hid, **data)
+            hosts[hid] = HostConfig(host_id=hid, **unseal(data, "password", f"config:{hid}"))
         default_host = raw.get("default_host") or next(iter(hosts.keys()), "")
         return HostsInventory(default_host=default_host, hosts=hosts)
 
@@ -103,7 +105,6 @@ def load_inventory() -> HostsInventory:
 
 def save_inventory(inventory: HostsInventory) -> None:
     """将多主机清单持久化保存到 config/hosts.json（已加入 .gitignore）。"""
-    HOSTS_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     serialized = {
         "default_host": inventory.default_host,
         "hosts": {
@@ -112,7 +113,7 @@ def save_inventory(inventory: HostsInventory) -> None:
                 "port": cfg.port,
                 "user": cfg.user,
                 "key_path": cfg.key_path,
-                "password": cfg.password,
+                "password_encrypted": seal(cfg.password, f"config:{hid}"),
                 "password_env": cfg.password_env,
                 "description": cfg.description,
                 "allowed_log_dirs": cfg.allowed_log_dirs,
@@ -122,7 +123,4 @@ def save_inventory(inventory: HostsInventory) -> None:
             for hid, cfg in inventory.hosts.items()
         },
     }
-    HOSTS_CONFIG_PATH.write_text(
-        json.dumps(serialized, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    write_config(HOSTS_CONFIG_PATH, serialized)

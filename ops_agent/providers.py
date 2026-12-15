@@ -11,6 +11,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from ops_agent.credentials import seal, unseal, write_config
+
 from ops_agent.config import PROJECT_ROOT, load_settings
 
 PROVIDERS_CONFIG_PATH = PROJECT_ROOT / "config" / "providers.json"
@@ -20,7 +22,7 @@ class ProviderConfig(BaseModel):
     id: str
     name: str
     base_url: str
-    api_key: str = ""
+    api_key: str = Field(default="", repr=False)
     api_key_env: str = ""
     model: str
 
@@ -102,7 +104,7 @@ def load_providers_store() -> ProvidersStore:
     raw = json.loads(PROVIDERS_CONFIG_PATH.read_text(encoding="utf-8"))
     providers: dict[str, ProviderConfig] = {}
     for pid, data in raw.get("providers", {}).items():
-        providers[pid] = ProviderConfig(id=pid, **data)
+        providers[pid] = ProviderConfig(id=pid, **unseal(data, "api_key", f"providers:{pid}"))
     active = raw.get("active_provider") or next(iter(providers.keys()), "")
     return ProvidersStore(
         active_provider=active,
@@ -114,7 +116,6 @@ def load_providers_store() -> ProvidersStore:
 
 
 def save_providers_store(store: ProvidersStore) -> None:
-    PROVIDERS_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     serialized = {
         "active_provider": store.active_provider,
         "compact_provider": store.compact_provider,
@@ -124,14 +125,11 @@ def save_providers_store(store: ProvidersStore) -> None:
             pid: {
                 "name": p.name,
                 "base_url": p.base_url,
-                "api_key": p.api_key,
+                "api_key_encrypted": seal(p.api_key, f"providers:{pid}"),
                 "api_key_env": p.api_key_env,
                 "model": p.model,
             }
             for pid, p in store.providers.items()
         },
     }
-    PROVIDERS_CONFIG_PATH.write_text(
-        json.dumps(serialized, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    write_config(PROVIDERS_CONFIG_PATH, serialized)

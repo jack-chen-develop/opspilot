@@ -14,10 +14,9 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import paramiko
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 from pydantic import BaseModel
@@ -28,7 +27,8 @@ from ops_agent.config import PROJECT_ROOT, HostConfig, load_inventory, load_sett
 from ops_agent.memory import delete_runbook, load_runbooks, upsert_runbook
 from ops_agent.notifier import send_webhook_notification
 from ops_agent.providers import ProviderConfig, load_providers_store, save_providers_store
-from ops_agent.ssh_pool import ssh_pool
+from ops_agent.credentials import CredentialError
+from ops_agent.ssh_pool import ssh_pool, verified_ssh_client
 from ops_agent.storage import (
     create_chat_session,
     delete_chat_session,
@@ -176,6 +176,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="OpsPilot API", lifespan=lifespan)
 
+@app.exception_handler(CredentialError)
+async def credential_error(request, exc: CredentialError):
+    return JSONResponse(status_code=503, content={"detail": "凭据不可用，请检查 OPSPILOT_KEY_FILE 及配置。"})
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -279,9 +284,9 @@ async def api_test_host_connection(body: HostTestRequest):
 
     def _do_test():
         t0 = time.perf_counter()
-        ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh = None
         try:
+            ssh = verified_ssh_client()
             kwargs: dict = {
                 "hostname": body.hostname.strip(),
                 "port": max(1, min(body.port, 65535)),
@@ -299,10 +304,11 @@ async def api_test_host_connection(body: HostTestRequest):
             remote_name = stdout.read().decode("utf-8", errors="replace").strip()
             ms = int((time.perf_counter() - t0) * 1000)
             return {"ok": True, "latency_ms": ms, "remote_hostname": remote_name}
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
+        except Exception:
+            return {"ok": False, "error": "SSH 连接失败，请检查主机密钥、认证信息和网络。"}
         finally:
-            ssh.close()
+            if ssh is not None:
+                ssh.close()
 
     return await asyncio.to_thread(_do_test)
 
@@ -558,8 +564,8 @@ async def chat_stream(req: ChatRequest):
                             "session_usage": session_usage,
                         }
                     )
-                except Exception as e:
-                    await queue.put({"type": "error", "message": str(e)})
+                except Exception:
+                    await queue.put({"type": "error", "message": "请求处理失败，请检查服务配置。"})
                 finally:
                     state.active_event_queue = None
                     await queue.put({"type": "__eof__"})
@@ -732,8 +738,8 @@ async def api_test_provider(provider_id: str):
         ms = int((time.perf_counter() - t0) * 1000)
         reply = (resp.choices[0].message.content or "").strip()
         return {"ok": True, "latency_ms": ms, "reply": reply[:60]}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+    except Exception:
+        return {"ok": False, "error": "模型连接测试失败，请检查服务地址、模型名称及凭据。"}
 
 
 @app.get("/api/metrics/history")
@@ -855,8 +861,7 @@ async def web_ssh_terminal(websocket: WebSocket, host_id: str):
         await websocket.close()
         return
 
-    ssh = paramiko.SSHClient()
-    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    ssh = None
     channel = None
 
     def _open_shell():
@@ -883,11 +888,13 @@ async def web_ssh_terminal(websocket: WebSocket, host_id: str):
 
     try:
         await websocket.send_text(f"\x1b[90mConnecting to {cfg.user}@{cfg.hostname}:{cfg.port} ({cfg.host_id})...\x1b[0m\r\n")
+        ssh = verified_ssh_client()
         channel = await asyncio.to_thread(_open_shell)
-    except Exception as e:
-        await websocket.send_text(f"\r\n\x1b[31mSSH connection failed: {e}\x1b[0m\r\n")
+    except Exception:
+        await websocket.send_text("\r\n\x1b[31mSSH connection failed. Check known_hosts, credentials and network.\x1b[0m\r\n")
         await websocket.close()
-        ssh.close()
+        if ssh is not None:
+            ssh.close()
         return
 
     stop_event = asyncio.Event()
@@ -998,7 +1005,4 @@ async def serve_spa(full_path: str):
     index_file = WEB_DIST_DIR / "index.html"
     if not index_file.exists():
         return {"message": "OpsPilot API 运行中，请先在 web/ 目录下执行 npm run build 构建前端。"}
-    target = WEB_DIST_DIR / full_path
-    if full_path and target.exists() and target.is_file():
-        return FileResponse(target)
     return FileResponse(index_file)

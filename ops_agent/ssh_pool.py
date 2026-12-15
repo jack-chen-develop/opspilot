@@ -18,6 +18,17 @@ logging.getLogger("paramiko").setLevel(logging.WARNING)
 MAX_OUTPUT_CHARS = 3000
 
 
+def verified_ssh_client() -> paramiko.SSHClient:
+    """Use OpenSSH trust records for all transports, including nonstandard ports."""
+    client = paramiko.SSHClient()
+    client.load_system_host_keys()
+    extra = os.getenv("OPSPILOT_KNOWN_HOSTS", "").strip()
+    if extra:
+        client.load_system_host_keys(os.path.expanduser(extra))
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    return client
+
+
 def _compact_output(text: str, max_chars: int = MAX_OUTPUT_CHARS) -> str:
     if len(text) <= max_chars:
         return text
@@ -48,8 +59,7 @@ class SSHConnectionPool:
 
     def _connect(self, host: HostConfig) -> paramiko.SSHClient:
         self.close_host(host.host_id)
-        ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        ssh = verified_ssh_client()
 
         kwargs: dict = {
             "hostname": host.hostname,
@@ -91,10 +101,10 @@ class SSHConnectionPool:
                         "stdout": out,
                         "stderr": err,
                     }
-                except Exception as e:
+                except Exception:
                     self.close_host(host.host_id)
                     if attempt == 1:
-                        return {"ok": False, "error": f"SSH [{host.host_id}] 连接或执行失败: {e}"}
+                        return {"ok": False, "error": "SSH 连接或执行失败，请检查主机密钥、认证信息和网络。"}
 
     def close_host(self, host_id: str) -> None:
         client = self._clients.pop(host_id, None)

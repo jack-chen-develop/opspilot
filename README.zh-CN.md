@@ -168,6 +168,25 @@ python main.py server --http
 
 下载 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.0/opspilot.mcpb)，用支持 MCPB 0.4 和 uv 运行时的客户端打开。首次启动需要联网下载依赖。包内不含主机配置或凭据。在本地服务环境中设置 SSH_HOST、SSH_USER 和 SSH_KEY_PATH 即可启用远程巡检，建议使用最小权限专用账号。独立模式不允许执行自定义命令、重启服务或容器。
 
+### 主机信任与凭据迁移
+
+先通过可信渠道核对主机指纹，再把已验证的公钥加入服务账号的 `~/.ssh/known_hosts`，也可以通过 `OPSPILOT_KNOWN_HOSTS` 指定额外的可信文件。连接池、连接测试和网页终端都会拒绝未知或已变更的主机密钥。
+
+优先使用 `password_env` 和 `api_key_env`。直接保存密码或模型密钥时，将 `OPSPILOT_KEY_FILE` 设为仓库外的密钥文件绝对路径。可在可信机器上运行下方命令一次，生成密钥后限制为服务账号访问（Windows 使用权限受限的个人目录），单独备份并配置路径后重启。请勿提交密钥，丢失后无法解密已有凭据。
+
+旧明文文件仍可读取。配置密钥后分别重新保存主机和供应商设置，已有凭据才会加密。若历史副本可能已泄露，请轮换凭据。
+
+```python
+import os
+from pathlib import Path
+from cryptography.fernet import Fernet
+
+path = Path.home() / ".opspilot.key"
+with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+    f.write(Fernet.generate_key())
+print(path)
+```
+
 ## 📄 开源协议
 
 [MIT License](LICENSE)

@@ -169,6 +169,25 @@ python main.py server --http
 
 Download [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.0/opspilot.mcpb) and open it in a client supporting MCPB 0.4 with the uv runtime. The first launch downloads Python dependencies. No hosts or credentials are bundled. Set SSH_HOST, SSH_USER and SSH_KEY_PATH in the local server environment to enable remote checks. Use a dedicated account with minimal privileges. Standalone sessions cannot run custom commands or restart services or containers.
 
+### SSH trust and saved credentials
+
+Verify each host fingerprint independently before adding its key to the service account's `~/.ssh/known_hosts` or a mounted file specified by `OPSPILOT_KNOWN_HOSTS`. Unknown and changed keys are refused by the terminal, connection test and connection pool.
+
+Prefer `password_env` and `api_key_env`. Saving direct credentials requires `OPSPILOT_KEY_FILE`, an absolute path to a private Fernet key outside the repository. On a trusted machine, create it once using the command below, restrict access to the service account (on Windows use a private folder with restricted ACLs), back it up separately and restart the service with the path configured. Never commit the key. Losing it makes encrypted entries unreadable.
+
+Legacy plaintext files remain readable. After configuring the key, re-save both inventory and provider settings to encrypt existing values. Rotate old credentials if copies may have been exposed.
+
+```python
+import os
+from pathlib import Path
+from cryptography.fernet import Fernet
+
+path = Path.home() / ".opspilot.key"
+with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+    f.write(Fernet.generate_key())
+print(path)
+```
+
 ## License
 
 [MIT License](LICENSE)

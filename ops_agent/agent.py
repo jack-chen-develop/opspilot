@@ -3,6 +3,7 @@
 上下文防膨胀裁剪以及工具调用轨迹（供自动化评测使用）。
 """
 
+import os
 import secrets
 import inspect
 import json
@@ -290,7 +291,10 @@ class OpsAgent:
     async def __aenter__(self) -> "OpsAgent":
         self._session_key = secrets.token_hex(32)
         server_params = StdioServerParameters(
-            env={KEY_ENV: self._session_key},
+            env={
+                KEY_ENV: self._session_key,
+                **{k: os.environ[k] for k in ("OPSPILOT_KEY_FILE", "OPSPILOT_KNOWN_HOSTS") if k in os.environ},
+            },
             command=sys.executable,
             args=["-m", "ops_agent.mcp_server"],
         )
