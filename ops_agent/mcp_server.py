@@ -9,6 +9,9 @@ import posixpath
 import re
 import shlex
 import sys
+from typing import Annotated, Literal
+
+from pydantic import Field
 
 from mcp.types import ToolAnnotations
 
@@ -114,12 +117,19 @@ def _validate_container_name(container_name: str) -> str | None:
 # 1. 多主机发现工具
 # ============================================================================
 
+HostId = Annotated[str, Field(description="list_hosts 返回的主机 ID，留空使用默认主机。")]
+Container = Annotated[str, Field(min_length=1, description="check_docker_status 返回的容器名称，如 web-01。")]
+DatabaseContainer = Annotated[str, Field(description="数据库容器名称。留空先自动匹配运行中的容器，再尝试宿主机。")]
+Service = Annotated[str, Field(min_length=1, description="目标主机允许列表中的 systemd 服务名，如 nginx。")]
+LogFilter = Annotated[str, Field(description="忽略大小写的 grep 匹配表达式，如 timeout。留空不筛选。")]
+
+
 @mcp.tool(annotations=ToolAnnotations(
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=False,
 ))
 def list_hosts() -> str:
-    """列出已配置的远程主机清单及默认主机。"""
+    """从本地清单返回默认主机及各主机的 ID、地址、端口和启用状态。选择远程目标前先调用，仅使用已启用的主机。"""
     inv = load_inventory()
     items = []
     for cfg in inv.hosts.values():
@@ -145,8 +155,8 @@ def list_hosts() -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def check_system_health(host: str = "") -> str:
-    """检查主机负载、内存、磁盘及 CPU Top5 进程。host 留空用默认主机。"""
+def check_system_health(host: HostId = "") -> str:
+    """实时检查一台 Linux 主机，返回负载、内存、磁盘和 CPU 占用最高的五个进程。需要历史趋势时改用 query_metric_history。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -167,8 +177,8 @@ def check_system_health(host: str = "") -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def check_docker_status(host: str = "") -> str:
-    """查看所有 Docker 容器运行状态。"""
+def check_docker_status(host: HostId = "") -> str:
+    """列出目标主机上全部 Docker 容器的名称、状态和端口，包括已停止的容器。可用返回的名称查询日志。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -184,8 +194,8 @@ def check_docker_status(host: str = "") -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def check_docker_stats(host: str = "") -> str:
-    """查看运行中 Docker 容器的 CPU、内存、网络 IO 占用。"""
+def check_docker_stats(host: HostId = "") -> str:
+    """读取运行中 Docker 容器的单次资源快照，返回 CPU、内存和网络等统计。查看停止状态请用 check_docker_status。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -205,8 +215,13 @@ def check_docker_stats(host: str = "") -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def read_docker_logs(container_name: str, lines: int = 80, keyword: str = "", host: str = "") -> str:
-    """读取指定 Docker 容器末尾日志，可选 keyword 过滤。"""
+def read_docker_logs(
+    container_name: Container,
+    lines: Annotated[int, Field(ge=1, le=300, description="最多返回的日志行数。")] = 80,
+    keyword: LogFilter = "",
+    host: HostId = "",
+) -> str:
+    """返回指定容器最近的日志文本。提供关键词时仅在最近 500 行中筛选，返回最后若干条匹配记录。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -235,8 +250,13 @@ def read_docker_logs(container_name: str, lines: int = 80, keyword: str = "", ho
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def list_processes(exclude_docker: bool = True, sort_by: str = "cpu", limit: int = 30, host: str = "") -> str:
-    """列出宿主机进程，exclude_docker=True 时排除容器内进程，sort_by 支持 cpu/mem。"""
+def list_processes(
+    exclude_docker: Annotated[bool, Field(description="是否过滤容器进程。")] = True,
+    sort_by: Annotated[Literal["cpu", "mem"], Field(description="按 CPU 或内存占用排序。")] = "cpu",
+    limit: Annotated[int, Field(ge=1, le=100, description="最多返回的进程数。")] = 30,
+    host: HostId = "",
+) -> str:
+    """按 CPU 或内存占用降序返回进程列表，包含进程 ID、用户和命令行。排查主机资源占用时使用。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -269,8 +289,8 @@ def list_processes(exclude_docker: bool = True, sort_by: str = "cpu", limit: int
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def check_listening_ports(host: str = "") -> str:
-    """查看主机监听中的 TCP/UDP 端口及对应进程。"""
+def check_listening_ports(host: HostId = "") -> str:
+    """列出目标主机正在监听的 TCP 和 UDP 端口及可见的进程信息，用于核对服务是否已监听。仅查询本机套接字。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -285,8 +305,8 @@ def check_listening_ports(host: str = "") -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def check_service_status(service_name: str, host: str = "") -> str:
-    """检查白名单内 systemd 服务状态。"""
+def check_service_status(service_name: Service, host: HostId = "") -> str:
+    """只读查询允许列表内的 systemd 服务，返回活动状态、服务详情及近期日志，适合重启前确认故障。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -306,8 +326,13 @@ def check_service_status(service_name: str, host: str = "") -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def read_remote_log(log_path: str, lines: int = 50, keyword: str = "", host: str = "") -> str:
-    """读取白名单目录下远程日志末尾行，支持 keyword 过滤。"""
+def read_remote_log(
+    log_path: Annotated[str, Field(min_length=1, description="允许目录下的绝对文件路径，如 /var/log/syslog。")],
+    lines: Annotated[int, Field(ge=1, le=200, description="最多返回的日志行数。")] = 50,
+    keyword: LogFilter = "",
+    host: HostId = "",
+) -> str:
+    """读取允许目录内的远程日志文件末尾，返回文本或拒绝原因。指定关键词时返回文件中最后若干条匹配记录。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -338,8 +363,8 @@ def read_remote_log(log_path: str, lines: int = 50, keyword: str = "", host: str
     readOnlyHint=False, destructiveHint=True,
     idempotentHint=False, openWorldHint=True,
 ))
-def restart_service(service_name: str, host: str = "") -> str:
-    """[敏感操作] 重启白名单内 systemd 服务（需人工审批）。"""
+def restart_service(service_name: Service, host: HostId = "") -> str:
+    """[敏感操作] 通过 OpsAgent 审批后重启指定 systemd 服务并返回活动状态。可能中断连接，独立服务拒绝执行，请勿自动重试。"""
     _authorize("restart_service", host=host, service_name=service_name)
     cfg, err = _resolve_host(host)
     if err or cfg is None:
@@ -360,8 +385,8 @@ def restart_service(service_name: str, host: str = "") -> str:
     readOnlyHint=False, destructiveHint=True,
     idempotentHint=False, openWorldHint=True,
 ))
-def restart_docker_container(container_name: str, host: str = "") -> str:
-    """[敏感操作] 重启指定 Docker 容器并复查状态（需人工审批）。"""
+def restart_docker_container(container_name: Container, host: HostId = "") -> str:
+    """[敏感操作] 通过 OpsAgent 审批后重启指定 Docker 容器，短暂等待后返回运行状态。可能中断请求，独立服务拒绝执行。"""
     _authorize("restart_docker_container", host=host, container_name=container_name)
     cfg, err = _resolve_host(host)
     if err or cfg is None:
@@ -386,8 +411,12 @@ def restart_docker_container(container_name: str, host: str = "") -> str:
     readOnlyHint=False, destructiveHint=True,
     idempotentHint=False, openWorldHint=True,
 ))
-def run_ssh_command(command: str, reason: str, host: str = "") -> str:
-    """[敏感操作] 在远程主机执行自定义 Linux 命令，需写明 reason（需人工审批）。"""
+def run_ssh_command(
+    command: Annotated[str, Field(min_length=1, description="待审批的 Linux 命令，不要包含明文凭据。")],
+    reason: Annotated[str, Field(min_length=1, description="说明执行目的及预期影响，供审批人判断。")],
+    host: HostId = "",
+) -> str:
+    """[敏感操作] 仅在专用工具无法满足需求时，通过 OpsAgent 审批执行一条远程命令。返回退出码和输出或错误。独立服务拒绝执行。"""
     _authorize("run_ssh_command", host=host, command=command, reason=reason)
     cfg, err = _resolve_host(host)
     if err or cfg is None:
@@ -414,8 +443,8 @@ def run_ssh_command(command: str, reason: str, host: str = "") -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=False,
 ))
-def search_runbooks(query: str = "") -> str:
-    """检索本地运维经验库，查找历史故障与方案。"""
+def search_runbooks(query: Annotated[str, Field(description="空格分隔的检索词，留空返回最近记录。")] = "") -> str:
+    """在本地运维经验库按关键词检索，返回最多五条匹配记录或无匹配提示。排查重复故障前可先检索。"""
     entries = _search_runbooks(query=query, limit=5)
     if not entries:
         return "运维经验库中暂无匹配记录。"
@@ -426,8 +455,14 @@ def search_runbooks(query: str = "") -> str:
     readOnlyHint=False, destructiveHint=True,
     idempotentHint=False, openWorldHint=False,
 ))
-def save_runbook(title: str, symptoms: str, root_cause: str, solution: str, host: str = "all") -> str:
-    """保存故障排查经验到运维经验库。"""
+def save_runbook(
+    title: Annotated[str, Field(min_length=1, description="唯一标题，同名会覆盖。")],
+    symptoms: Annotated[str, Field(min_length=1, description="可观察到的故障现象。")],
+    root_cause: Annotated[str, Field(min_length=1, description="已确认的故障原因。")],
+    solution: Annotated[str, Field(min_length=1, description="可复用的解决步骤和验证方法。")],
+    host: Annotated[str, Field(description="适用主机 ID，all 表示通用方案。")] = "all",
+) -> str:
+    """将已确认的故障处理方案写入本地经验库，返回记录 ID 和标题。同名标题忽略大小写并覆盖旧记录，内容不要包含凭据。"""
     entry = _upsert_runbook(
         title=title,
         symptoms=symptoms,
@@ -446,8 +481,11 @@ def save_runbook(title: str, symptoms: str, root_cause: str, solution: str, host
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=False,
 ))
-def query_metric_history(host: str = "", days: int = 7) -> str:
-    """查询主机近 N 天的历史巡检指标趋势（负载、内存%、磁盘%、容器数）。"""
+def query_metric_history(
+    host: Annotated[str, Field(description="主机 ID，留空查询全部主机。")] = "",
+    days: Annotated[int, Field(ge=1, le=90, description="从现在向前查询的天数。")] = 7,
+) -> str:
+    """按时间倒序返回本地保存的最多 30 条巡检快照，包括负载、内存和磁盘指标。不会发起实时巡检。"""
     rows = _query_metric_snapshots(host_id=host, days=days, limit=30)
     if not rows:
         return "暂无历史指标快照记录（可先在主机资产面板探活或执行巡检）。"
@@ -458,8 +496,8 @@ def query_metric_history(host: str = "", days: int = 7) -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def diagnose_mysql(container_name: str = "", host: str = "") -> str:
-    """只读诊断远程 MySQL 状态（连接数、活跃查询、慢查询统计），自动探测 Docker 容器或宿主机。"""
+def diagnose_mysql(container_name: DatabaseContainer = "", host: HostId = "") -> str:
+    """只读查询 MySQL 的连接、活动查询和慢查询统计，返回诊断文本或错误。适合排查连接耗尽和查询积压。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"
@@ -498,8 +536,8 @@ def diagnose_mysql(container_name: str = "", host: str = "") -> str:
     readOnlyHint=True, destructiveHint=False,
     idempotentHint=True, openWorldHint=True,
 ))
-def diagnose_redis(container_name: str = "", host: str = "") -> str:
-    """只读诊断远程 Redis 状态（内存占用、碎片率、连接数、命中率与 Key 数量）。"""
+def diagnose_redis(container_name: DatabaseContainer = "", host: HostId = "") -> str:
+    """只读查询 Redis 的内存、碎片率、连接数、缓存命中计数和键空间统计，返回诊断文本或错误。"""
     cfg, err = _resolve_host(host)
     if err or cfg is None:
         return err or "未知主机错误"

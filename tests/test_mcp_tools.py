@@ -38,6 +38,22 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIs(hints.idempotentHint, tool.name not in WRITES)
                 self.assertIs(hints.openWorldHint, tool.name in REMOTE)
 
+    async def test_published_input_schemas(self):
+        schemas = {}
+        for tool in await server.mcp.list_tools():
+            fields = tool.inputSchema["properties"]
+            schemas[tool.name] = fields
+            for key, field in fields.items():
+                with self.subTest(tool=tool.name, parameter=key):
+                    self.assertTrue(field.get("description"))
+        self.assertEqual(schemas["list_processes"]["sort_by"]["enum"], ["cpu", "mem"])
+        for name, key, maximum in [
+            ("read_docker_logs", "lines", 300), ("read_remote_log", "lines", 200),
+            ("list_processes", "limit", 100), ("query_metric_history", "days", 90),
+        ]:
+            field = schemas[name][key]
+            self.assertEqual((field["minimum"], field["maximum"]), (1, maximum))
+
     def setUp(self):
         self._start_patch(patch.object(server, "_authorize"))
         self.host = HostConfig(

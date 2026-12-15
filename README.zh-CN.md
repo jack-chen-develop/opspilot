@@ -1,5 +1,7 @@
 # OpsPilot — 多主机 Linux 运维 AI Agent & MCP Server
 
+[![OpsPilot MCP Server – Glama](https://glama.ai/mcp/servers/jack-chen-develop/opspilot/badges/score.svg)](https://glama.ai/mcp/servers/jack-chen-develop/opspilot)
+
 <p align="center">
   <a href="./README.md">English</a> | <strong>简体中文</strong>
 </p>
