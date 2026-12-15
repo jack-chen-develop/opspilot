@@ -1,0 +1,28 @@
+{
+  "manifest_version": "0.4",
+  "name": "opspilot",
+  "display_name": "OpsPilot",
+  "version": "0.1.0",
+  "description": "Monitor Linux hosts and Docker over SSH. Diagnose MySQL and Redis and search local runbooks.",
+  "author": {
+    "name": "jack-chen-develop"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jack-chen-develop/opspilot"
+  },
+  "server": {
+    "type": "uv",
+    "entry_point": "server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--project",
+        "${__dirname}",
+        "${__dirname}/server.py"
+      ]
+    }
+  }
+}

@@ -165,6 +165,10 @@ python main.py server --http
 
 ---
 
+### Install the MCP bundle
+
+Download [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.0/opspilot.mcpb) and open it in a client supporting MCPB 0.4 with the uv runtime. The first launch downloads Python dependencies. No hosts or credentials are bundled. Set SSH_HOST, SSH_USER and SSH_KEY_PATH in the local server environment to enable remote checks. Use a dedicated account with minimal privileges. Standalone sessions cannot run custom commands or restart services or containers.
+
 ## License
 
 [MIT License](LICENSE)

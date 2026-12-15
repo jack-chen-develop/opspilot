@@ -1,0 +1,31 @@
+name: Publish MCP Registry
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify release bundle and publisher
+        run: |
+          set -euo pipefail
+          python3 packaging/build_mcpb.py
+          git diff --exit-code -- server.json
+          curl -fsSL --retry 3 "$(jq -r '.packages[0].identifier' server.json)" -o release.mcpb
+          cmp release.mcpb dist/opspilot.mcpb
+          curl -fsSL --retry 3 https://github.com/modelcontextprotocol/registry/releases/download/v1.8.31/mcp-publisher_linux_amd64.tar.gz -o publisher.tar.gz
+          echo "ad97f2a32da996c6844e8c3d2b93973a6b1970cb5353cf902c94f7283877c88f  publisher.tar.gz" | sha256sum -c -
+          tar xzf publisher.tar.gz mcp-publisher
+      - name: Publish verified bundle
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

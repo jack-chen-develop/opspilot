@@ -164,6 +164,10 @@ python main.py server --http
 
 ---
 
+### 安装独立服务包
+
+下载 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.0/opspilot.mcpb)，用支持 MCPB 0.4 和 uv 运行时的客户端打开。首次启动需要联网下载依赖。包内不含主机配置或凭据。在本地服务环境中设置 SSH_HOST、SSH_USER 和 SSH_KEY_PATH 即可启用远程巡检，建议使用最小权限专用账号。独立模式不允许执行自定义命令、重启服务或容器。
+
 ## 📄 开源协议
 
 [MIT License](LICENSE)

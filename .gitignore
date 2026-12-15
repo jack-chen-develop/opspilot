@@ -20,3 +20,5 @@ memory/
 data/
 .files/
 .chainlit/translations/
+
+/dist/
