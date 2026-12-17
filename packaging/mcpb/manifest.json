@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "opspilot",
   "display_name": "OpsPilot",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Monitor Linux hosts and Docker over SSH. Diagnose MySQL and Redis and search local runbooks.",
   "author": {
     "name": "jack-chen-develop"

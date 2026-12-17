@@ -7,12 +7,12 @@
     "url": "https://github.com/jack-chen-develop/opspilot",
     "source": "github"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.0/opspilot.mcpb",
-      "fileSha256": "bacbeae07a783b76cd02beccc6bb056540fb5514eac9ca217dddf7a0f8cf8c50",
+      "identifier": "https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb",
+      "fileSha256": "fc41b416cae87827c8cc17f286249fe15c390ffb8b58b711c0f161a5629e6012",
       "transport": {
         "type": "stdio"
       }

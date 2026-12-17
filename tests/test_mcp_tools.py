@@ -32,16 +32,16 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({t.name for t in tools}, LOCAL | REMOTE.keys())
         for tool in tools:
             with self.subTest(tool=tool.name):
-                hints = tool.annotations
-                self.assertIs(hints.readOnlyHint, tool.name not in WRITES)
-                self.assertIs(hints.destructiveHint, tool.name in WRITES)
-                self.assertIs(hints.idempotentHint, tool.name not in WRITES)
-                self.assertIs(hints.openWorldHint, tool.name in REMOTE)
+                hints = tool.annotations.model_dump(by_alias=True)
+                self.assertIs(hints["readOnlyHint"], tool.name not in WRITES)
+                self.assertIs(hints["destructiveHint"], tool.name in WRITES)
+                self.assertIs(hints["idempotentHint"], tool.name not in WRITES)
+                self.assertIs(hints["openWorldHint"], tool.name in REMOTE)
 
     async def test_published_input_schemas(self):
         schemas = {}
         for tool in await server.mcp.list_tools():
-            fields = tool.inputSchema["properties"]
+            fields = tool.model_dump(by_alias=True)["inputSchema"]["properties"]
             schemas[tool.name] = fields
             for key, field in fields.items():
                 with self.subTest(tool=tool.name, parameter=key):
