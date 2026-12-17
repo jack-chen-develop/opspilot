@@ -16,7 +16,7 @@
 
 **Which host is running out of disk space? Which container is using the most memory?** Ask in the web console, the CLI or an MCP client such as Cursor or Claude Desktop. OpsPilot runs locally and exposes 17 tools.
 
-[Download v0.1.1](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) · [Build from source](#quick-start) · [Upgrade notes](CHANGELOG.md)
+[Download latest (.mcpb)](https://github.com/jack-chen-develop/opspilot/releases/latest/download/opspilot.mcpb) · [Build from source](#quick-start) · [Upgrade notes](CHANGELOG.md)
 
 ### Try one inspection
 
@@ -88,7 +88,7 @@ flowchart LR
 
 ## Token Optimization Benchmark
 
-Measured on a real troubleshooting query (`"之前我们排查过 caddy 报 502 的问题吗？怎么处理的？"`, model: `glm-5.3-flash`):
+Measured on a real troubleshooting query (`"之前我们排查过 caddy 报 502 的问题吗？怎么处理的？"` — *"Have we investigated a Caddy 502 error before? How was it resolved?"*, model: `glm-5.3-flash`):
 
 | Metric | Before (All Tools) | After (Dynamic Routing + Slim Schema) | Delta |
 |---|---:|---:|---:|
@@ -173,13 +173,14 @@ Connect `ops_agent.mcp_server` directly in **Cursor / Cherry Studio / LibreChat 
 {
   "mcpServers": {
     "opspilot": {
-      "command": "D:/Agent/aiMcp/.venv/Scripts/python.exe",
+      "command": "/path/to/opspilot/.venv/bin/python",
       "args": ["-m", "ops_agent.mcp_server"],
-      "cwd": "D:/Agent/aiMcp"
+      "cwd": "/path/to/opspilot"
     }
   }
 }
 ```
+> On Windows, set `"command"` to `"C:/path/to/opspilot/.venv/Scripts/python.exe"` and `"cwd"` to `"C:/path/to/opspilot"`.
 
 Or run in remote Streamable HTTP mode:
 ```bash
@@ -201,7 +202,7 @@ python main.py server --http
 
 ### Install the MCP bundle
 
-Download [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) and open it in a client supporting MCPB 0.4 with the uv runtime. The first launch downloads Python dependencies. No hosts or credentials are bundled. Set SSH_HOST, SSH_USER and SSH_KEY_PATH in the local server environment to enable remote checks. Use a dedicated account with minimal privileges. Standalone sessions cannot run custom commands or restart services or containers.
+Download [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/latest/download/opspilot.mcpb) and open it in a client supporting MCPB 0.4 with the uv runtime. The first launch downloads Python dependencies. No hosts or credentials are bundled. Set SSH_HOST, SSH_USER and SSH_KEY_PATH in the local server environment to enable remote checks. Use a dedicated account with minimal privileges. Standalone sessions cannot run custom commands or restart services or containers.
 
 ### SSH trust and saved credentials
 

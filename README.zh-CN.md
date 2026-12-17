@@ -1,5 +1,6 @@
 # OpsPilot — 用自然语言巡检 Linux 主机和 Docker 容器
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/jack-chen-develop-opspilot-pp6hzz?v=fc8c64221c325231368dcff6b109d76d)](https://m8ven.ai/mcp/jack-chen-develop-opspilot-pp6hzz?s=readme)
 [![OpsPilot MCP Server – Glama](https://glama.ai/mcp/servers/jack-chen-develop/opspilot/badges/score.svg)](https://glama.ai/mcp/servers/jack-chen-develop/opspilot)
 [![OpsPilot MCP on mcprush](https://mcprush.com/badge/opspilot-mcp/score.svg)](https://mcprush.com/to/opspilot-mcp?ref=badge)
 [![Release](https://img.shields.io/github/v/release/jack-chen-develop/opspilot)](https://github.com/jack-chen-develop/opspilot/releases/latest)
@@ -15,7 +16,7 @@
 
 **哪台机器的磁盘快满了？哪个容器最占内存？** 在 Web 控制台、命令行或 Cursor、Claude Desktop 中直接提问。OpsPilot 可在本地运行，通过 SSH 巡检多台主机，提供 17 个 MCP 工具。
 
-[下载 v0.1.1](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) · [从源码启动](#-快速开始) · [升级说明](CHANGELOG.md)
+[下载最新安装包](https://github.com/jack-chen-develop/opspilot/releases/latest/download/opspilot.mcpb) · [从源码启动](#-快速开始) · [升级说明](CHANGELOG.md)
 
 ### 试一次巡检
 
@@ -172,13 +173,14 @@ curl -X POST http://localhost:8000/api/webhook/alert \
 {
   "mcpServers": {
     "opspilot": {
-      "command": "D:/Agent/aiMcp/.venv/Scripts/python.exe",
+      "command": "/path/to/opspilot/.venv/bin/python",
       "args": ["-m", "ops_agent.mcp_server"],
-      "cwd": "D:/Agent/aiMcp"
+      "cwd": "/path/to/opspilot"
     }
   }
 }
 ```
+> Windows 下请将 `"command"` 改为 `"C:/path/to/opspilot/.venv/Scripts/python.exe"`，`"cwd"` 改为 `"C:/path/to/opspilot"`。
 
 如需以远程 Streamable HTTP 模式启动：
 ```bash
@@ -200,7 +202,7 @@ python main.py server --http
 
 ### 安装独立服务包
 
-下载 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb)，用支持 MCPB 0.4 和 uv 运行时的客户端打开。首次启动需要联网下载依赖。包内不含主机配置或凭据。在本地服务环境中设置 SSH_HOST、SSH_USER 和 SSH_KEY_PATH 即可启用远程巡检，建议使用最小权限专用账号。独立模式不允许执行自定义命令、重启服务或容器。
+下载 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/latest/download/opspilot.mcpb)，用支持 MCPB 0.4 和 uv 运行时的客户端打开。首次启动需要联网下载依赖。包内不含主机配置或凭据。在本地服务环境中设置 SSH_HOST、SSH_USER 和 SSH_KEY_PATH 即可启用远程巡检，建议使用最小权限专用账号。独立模式不允许执行自定义命令、重启服务或容器。
 
 ### 主机信任与凭据迁移
 
