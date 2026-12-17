@@ -10,6 +10,8 @@
   <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
+**[Try the interactive demo](https://opspilot.dreambox.icu/)** · Investigate a 502 error, approve a simulated container restart and check the audit trail. Runs in your browser with sample data. No sign-in or SSH credentials required.
+
 **Which host is running out of disk space? Which container is using the most memory?** Ask in the web console, the CLI or an MCP client such as Cursor or Claude Desktop. OpsPilot runs locally and exposes 17 tools.
 
 [Download v0.1.1](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) · [Build from source](#quick-start) · [Upgrade notes](CHANGELOG.md)

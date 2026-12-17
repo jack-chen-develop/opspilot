@@ -9,6 +9,8 @@
   <a href="./README.md">English</a> | <strong>简体中文</strong>
 </p>
 
+**[在线体验 Demo](https://opspilot.dreambox.icu/)** · 排查 502 故障，审批模拟容器重启，再查看审计记录。全程使用浏览器内的模拟数据，无需登录或提供 SSH 凭据。
+
 **哪台机器的磁盘快满了？哪个容器最占内存？** 在 Web 控制台、命令行或 Cursor、Claude Desktop 中直接提问。OpsPilot 可在本地运行，通过 SSH 巡检多台主机，提供 17 个 MCP 工具。
 
 [下载 v0.1.1](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) · [从源码启动](#-快速开始) · [升级说明](CHANGELOG.md)
