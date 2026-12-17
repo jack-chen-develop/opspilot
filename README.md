@@ -2,6 +2,9 @@
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/jack-chen-develop-opspilot-pp6hzz?v=fc8c64221c325231368dcff6b109d76d)](https://m8ven.ai/mcp/jack-chen-develop-opspilot-pp6hzz?s=readme)
 [![OpsPilot MCP Server – Glama](https://glama.ai/mcp/servers/jack-chen-develop/opspilot/badges/score.svg)](https://glama.ai/mcp/servers/jack-chen-develop/opspilot)
+[![OpsPilot MCP on mcprush](https://mcprush.com/badge/opspilot-mcp/score.svg)](https://mcprush.com/to/opspilot-mcp?ref=badge)
+[![Release](https://img.shields.io/github/v/release/jack-chen-develop/opspilot)](https://github.com/jack-chen-develop/opspilot/releases/latest)
+[![CI](https://github.com/jack-chen-develop/opspilot/actions/workflows/mcp-tests.yml/badge.svg?branch=main)](https://github.com/jack-chen-develop/opspilot/actions/workflows/mcp-tests.yml)
 
 <p align="center">
   <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
@@ -9,6 +12,8 @@
 
 An engineering-first, zero-black-box **AI Ops Agent + Standard MCP (Model Context Protocol)** console for Linux & Docker servers.  
 Run it as a **Linear-style Dark Web Dashboard** (with EN / 中文 i18n, persistent multi-session memory, hot model switching), a **CLI assistant**, an **Alert-to-RCA webhook responder**, or mount its **17-tool MCP Server** directly into Cursor, Cherry Studio, LibreChat, or Claude Desktop.
+
+Open [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) in an MCPB client with uv support. After setup, ask it to call `list_hosts` to check the inventory before connecting over SSH. [Upgrade notes](CHANGELOG.md)
 
 ---
 
@@ -165,9 +170,20 @@ python main.py server --http
 
 ---
 
+### 17 MCP tools
+
+| Category | Tools |
+|---|---|
+| Hosts and metrics | `list_hosts`, `check_system_health`, `list_processes`, `check_listening_ports`, `query_metric_history` |
+| Services and logs | `check_service_status`, `read_remote_log` |
+| Docker | `check_docker_status`, `check_docker_stats`, `read_docker_logs` |
+| Databases | `diagnose_mysql`, `diagnose_redis` |
+| Runbooks | `search_runbooks`, `save_runbook` |
+| Agent approval required | `restart_service`, `restart_docker_container`, `run_ssh_command` |
+
 ### Install the MCP bundle
 
-Download [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.0/opspilot.mcpb) and open it in a client supporting MCPB 0.4 with the uv runtime. The first launch downloads Python dependencies. No hosts or credentials are bundled. Set SSH_HOST, SSH_USER and SSH_KEY_PATH in the local server environment to enable remote checks. Use a dedicated account with minimal privileges. Standalone sessions cannot run custom commands or restart services or containers.
+Download [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) and open it in a client supporting MCPB 0.4 with the uv runtime. The first launch downloads Python dependencies. No hosts or credentials are bundled. Set SSH_HOST, SSH_USER and SSH_KEY_PATH in the local server environment to enable remote checks. Use a dedicated account with minimal privileges. Standalone sessions cannot run custom commands or restart services or containers.
 
 ### SSH trust and saved credentials
 

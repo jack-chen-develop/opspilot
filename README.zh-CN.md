@@ -1,6 +1,9 @@
 # OpsPilot — 多主机 Linux 运维 AI Agent & MCP Server
 
 [![OpsPilot MCP Server – Glama](https://glama.ai/mcp/servers/jack-chen-develop/opspilot/badges/score.svg)](https://glama.ai/mcp/servers/jack-chen-develop/opspilot)
+[![OpsPilot MCP on mcprush](https://mcprush.com/badge/opspilot-mcp/score.svg)](https://mcprush.com/to/opspilot-mcp?ref=badge)
+[![Release](https://img.shields.io/github/v/release/jack-chen-develop/opspilot)](https://github.com/jack-chen-develop/opspilot/releases/latest)
+[![CI](https://github.com/jack-chen-develop/opspilot/actions/workflows/mcp-tests.yml/badge.svg?branch=main)](https://github.com/jack-chen-develop/opspilot/actions/workflows/mcp-tests.yml)
 
 <p align="center">
   <a href="./README.md">English</a> | <strong>简体中文</strong>
@@ -8,6 +11,8 @@
 
 一个**不依赖黑盒框架**、从 0 到 1 工程化构建的 **AI Agent + 标准 MCP (Model Context Protocol)** 多主机运维控制台。  
 既可以作为 **Linear 极简暗色风 Web 运维工作台**（内置中英双语、多会话持久化记忆、原生 Web SSH 终端、多模型热切换）、**CLI 运维助手** 或 **告警自动根因分析（Alert-to-RCA）服务**使用，也可以直接将内置的 **17 个标准 MCP 工具**挂载到 Cursor、Cherry Studio、LibreChat、Claude Desktop 等客户端中。
+
+用支持 uv 的 MCPB 客户端打开 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb)。安装后让客户端调用 `list_hosts` 查看主机清单，这一步无需建立 SSH 连接。[升级说明](CHANGELOG.md)
 
 ---
 
@@ -164,9 +169,20 @@ python main.py server --http
 
 ---
 
+### 17 个 MCP 工具
+
+| 分类 | 工具 |
+|---|---|
+| 主机与指标 | `list_hosts`, `check_system_health`, `list_processes`, `check_listening_ports`, `query_metric_history` |
+| 服务与日志 | `check_service_status`, `read_remote_log` |
+| Docker | `check_docker_status`, `check_docker_stats`, `read_docker_logs` |
+| 数据库 | `diagnose_mysql`, `diagnose_redis` |
+| 运维知识库 | `search_runbooks`, `save_runbook` |
+| 需 Agent 审批 | `restart_service`, `restart_docker_container`, `run_ssh_command` |
+
 ### 安装独立服务包
 
-下载 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.0/opspilot.mcpb)，用支持 MCPB 0.4 和 uv 运行时的客户端打开。首次启动需要联网下载依赖。包内不含主机配置或凭据。在本地服务环境中设置 SSH_HOST、SSH_USER 和 SSH_KEY_PATH 即可启用远程巡检，建议使用最小权限专用账号。独立模式不允许执行自定义命令、重启服务或容器。
+下载 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb)，用支持 MCPB 0.4 和 uv 运行时的客户端打开。首次启动需要联网下载依赖。包内不含主机配置或凭据。在本地服务环境中设置 SSH_HOST、SSH_USER 和 SSH_KEY_PATH 即可启用远程巡检，建议使用最小权限专用账号。独立模式不允许执行自定义命令、重启服务或容器。
 
 ### 主机信任与凭据迁移
 
