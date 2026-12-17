@@ -1,0 +1,27 @@
+# Stage 1: Build React Web Console
+FROM node:22-slim AS web-builder
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web/index.html web/tsconfig.json web/vite.config.ts ./
+COPY web/src ./src
+RUN npm run build
+
+# Stage 2: Python FastAPI + OpsAgent + MCP runtime
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+COPY requirements-mcp.txt ./
+RUN python -m pip install --no-cache-dir -r requirements-mcp.txt \
+    "openai>=1.50.0" "fastapi>=0.115.0" "uvicorn[standard]>=0.30.0" \
+    && python -m pip check
+COPY ops_agent/ ./ops_agent/
+COPY config/hosts.example.json config/providers.example.json ./config/
+COPY --from=web-builder /web/dist ./web/dist
+RUN useradd --create-home --uid 10001 opspilot \
+    && mkdir -p config data memory \
+    && touch audit.jsonl \
+    && chown -R opspilot:opspilot /app
+USER opspilot
+EXPOSE 8000
+CMD ["python", "-m", "uvicorn", "ops_agent.api_server:app", "--host", "0.0.0.0", "--port", "8000"]

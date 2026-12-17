@@ -1,0 +1,66 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opspilot-mcp"
+version = "0.1.1"
+description = "Inspect Linux hosts and Docker over SSH via MCP, CLI, or Web Console."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+  { name = "jack-chen-develop" },
+]
+keywords = [
+  "mcp",
+  "mcp-server",
+  "model-context-protocol",
+  "aiops",
+  "devops",
+  "sre",
+  "ssh",
+  "docker",
+  "linux",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: System Administrators",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: System :: Systems Administration",
+]
+dependencies = [
+  "mcp>=1.30.0,<2",
+  "python-dotenv>=1.0.0",
+  "pydantic>=2.14.4",
+  "paramiko>=5.1.0",
+  "cryptography>=42.0.0",
+]
+
+[project.optional-dependencies]
+web = [
+  "openai>=1.50.0",
+  "fastapi>=0.115.0",
+  "uvicorn[standard]>=0.30.0",
+]
+all = [
+  "opspilot-mcp[web]",
+]
+
+[project.scripts]
+opspilot-mcp = "ops_agent.cli:mcp_main"
+opspilot-web = "ops_agent.cli:web_main"
+
+[project.urls]
+Homepage = "https://github.com/jack-chen-develop/opspilot"
+Repository = "https://github.com/jack-chen-develop/opspilot"
+Issues = "https://github.com/jack-chen-develop/opspilot/issues"
+Demo = "https://opspilot.dreambox.icu/"
+
+[tool.setuptools.packages.find]
+include = ["ops_agent*"]

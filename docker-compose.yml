@@ -1,0 +1,21 @@
+services:
+  opspilot:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    image: opspilot-web:local
+    container_name: opspilot-web
+    # Bound to localhost by default for safety. Change to "8000:8000" for LAN access.
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - ./config:/app/config
+      - ./data:/app/data
+      - ./memory:/app/memory
+      # Mount verified SSH known_hosts and private key (read-only) as needed:
+      # - ~/.ssh/known_hosts:/home/opspilot/.ssh/known_hosts:ro
+      # - ~/.ssh/id_ed25519:/home/opspilot/.ssh/id_ed25519:ro
+    restart: unless-stopped

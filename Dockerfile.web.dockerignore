@@ -1,0 +1,14 @@
+**
+!Dockerfile.web
+!requirements-mcp.txt
+!ops_agent/
+!ops_agent/*.py
+!config/hosts.example.json
+!config/providers.example.json
+!web/package.json
+!web/package-lock.json
+!web/index.html
+!web/tsconfig.json
+!web/vite.config.ts
+!web/src/
+!web/src/**

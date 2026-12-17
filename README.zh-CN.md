@@ -100,6 +100,18 @@ flowchart LR
 
 ## 🚀 快速开始
 
+### 方式一：Docker Compose 一键启动完整 Web 控制台（无需本地安装 Python / Node）
+
+```bash
+cp .env.example .env
+cp config/hosts.example.json config/hosts.json
+docker compose up -d --build
+```
+
+启动后访问 `http://127.0.0.1:8000`（默认仅监听本机回环地址，可按需在 `docker-compose.yml` 中只读挂载 `~/.ssh/known_hosts` 和私钥）。
+
+### 方式二：从源码启动
+
 建议使用 Python 3.10 或 3.12，构建 Web 前端请使用 Node.js 22.20 或更高版本。
 
 ### 1. 安装后端依赖并构建前端
@@ -167,7 +179,12 @@ curl -X POST http://localhost:8000/api/webhook/alert \
 
 ## 🔌 作为独立 MCP Server 接入外部客户端
 
-可直接将本项目的 MCP Server 挂载到 **Cursor / Cherry Studio / LibreChat / Claude Desktop**：
+无需克隆仓库，可直接通过 `uvx` 一键启动：
+```bash
+uvx --from git+https://github.com/jack-chen-develop/opspilot opspilot-mcp
+```
+
+或从本地源码目录将本项目的 MCP Server 挂载到 **Cursor / Cherry Studio / LibreChat / Claude Desktop**：
 
 ```json
 {

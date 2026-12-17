@@ -100,6 +100,18 @@ Measured on a real troubleshooting query (`"之前我们排查过 caddy 报 502 
 
 ## Quick Start
 
+### Option A: Docker Compose (Full Web Console, no local Python/Node needed)
+
+```bash
+cp .env.example .env
+cp config/hosts.example.json config/hosts.json
+docker compose up -d --build
+```
+
+Open `http://127.0.0.1:8000` (bound to localhost by default; mount `~/.ssh/known_hosts` and keys in `docker-compose.yml` as needed).
+
+### Option B: Build from Source
+
 Use Python 3.10 or 3.12 and Node.js 22.20+ for the web build.
 
 ### 1. Install Backend & Build Frontend
@@ -167,7 +179,12 @@ curl -X POST http://localhost:8000/api/webhook/alert \
 
 ## Use as a Standalone MCP Server
 
-Connect `ops_agent.mcp_server` directly in **Cursor / Cherry Studio / LibreChat / Claude Desktop**:
+Run directly via `uvx` without cloning the repository:
+```bash
+uvx --from git+https://github.com/jack-chen-develop/opspilot opspilot-mcp
+```
+
+Or connect `ops_agent.mcp_server` from a local clone in **Cursor / Cherry Studio / LibreChat / Claude Desktop**:
 
 ```json
 {
