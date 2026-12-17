@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: "Community discussion / 社区讨论"
+    url: https://github.com/jack-chen-develop/opspilot/discussions
+    about: "Share a workflow or ask a question / 分享使用经验或提问"

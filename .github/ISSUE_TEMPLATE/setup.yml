@@ -1,0 +1,24 @@
+name: "Setup help / 安装求助"
+description: "Get help connecting / 安装或连接遇到困难"
+body:
+  - type: markdown
+    attributes:
+      value: "Public issue. Remove credentials, hostnames, IPs and private logs. 公开内容请先删除凭据、主机名、IP 和私有日志。"
+  - type: textarea
+    id: answer0
+    attributes:
+      label: "OS, client and install method / 系统、客户端与安装方式"
+    validations:
+      required: true
+  - type: textarea
+    id: answer1
+    attributes:
+      label: "Where did you get stuck? / 卡在哪一步？"
+    validations:
+      required: true
+  - type: textarea
+    id: answer2
+    attributes:
+      label: "What have you tried? / 已尝试的办法"
+    validations:
+      required: false

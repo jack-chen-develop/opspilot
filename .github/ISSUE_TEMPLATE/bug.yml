@@ -1,0 +1,24 @@
+name: "Bug report / 问题反馈"
+description: "Report unexpected behavior / 报告异常"
+body:
+  - type: markdown
+    attributes:
+      value: "Public issue. Remove credentials, hostnames, IPs and private logs. 公开内容请先删除凭据、主机名、IP 和私有日志。"
+  - type: textarea
+    id: answer0
+    attributes:
+      label: "Which version and client? / 版本和客户端"
+    validations:
+      required: true
+  - type: textarea
+    id: answer1
+    attributes:
+      label: "How can we reproduce it? / 复现步骤"
+    validations:
+      required: true
+  - type: textarea
+    id: answer2
+    attributes:
+      label: "Expected vs actual behavior / 预期与实际结果"
+    validations:
+      required: false

@@ -1,0 +1,24 @@
+name: "Feature request / 功能建议"
+description: "Suggest a workflow / 提议一个运维场景"
+body:
+  - type: markdown
+    attributes:
+      value: "Public issue. Remove credentials, hostnames, IPs and private logs. 公开内容请先删除凭据、主机名、IP 和私有日志。"
+  - type: textarea
+    id: answer0
+    attributes:
+      label: "What task takes your time? / 哪个任务最耗时？"
+    validations:
+      required: true
+  - type: textarea
+    id: answer1
+    attributes:
+      label: "What result would help? / 希望看到什么结果？"
+    validations:
+      required: true
+  - type: textarea
+    id: answer2
+    attributes:
+      label: "What must require approval? / 哪些操作必须审批？"
+    validations:
+      required: false

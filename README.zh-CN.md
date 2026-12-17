@@ -1,4 +1,4 @@
-# OpsPilot — 多主机 Linux 运维 AI Agent & MCP Server
+# OpsPilot — 用自然语言巡检 Linux 主机和 Docker 容器
 
 [![OpsPilot MCP Server – Glama](https://glama.ai/mcp/servers/jack-chen-develop/opspilot/badges/score.svg)](https://glama.ai/mcp/servers/jack-chen-develop/opspilot)
 [![OpsPilot MCP on mcprush](https://mcprush.com/badge/opspilot-mcp/score.svg)](https://mcprush.com/to/opspilot-mcp?ref=badge)
@@ -9,10 +9,19 @@
   <a href="./README.md">English</a> | <strong>简体中文</strong>
 </p>
 
-一个**不依赖黑盒框架**、从 0 到 1 工程化构建的 **AI Agent + 标准 MCP (Model Context Protocol)** 多主机运维控制台。  
-既可以作为 **Linear 极简暗色风 Web 运维工作台**（内置中英双语、多会话持久化记忆、原生 Web SSH 终端、多模型热切换）、**CLI 运维助手** 或 **告警自动根因分析（Alert-to-RCA）服务**使用，也可以直接将内置的 **17 个标准 MCP 工具**挂载到 Cursor、Cherry Studio、LibreChat、Claude Desktop 等客户端中。
+**哪台机器的磁盘快满了？哪个容器最占内存？** 在 Web 控制台、命令行或 Cursor、Claude Desktop 中直接提问。OpsPilot 可在本地运行，通过 SSH 巡检多台主机，提供 17 个 MCP 工具。
 
-用支持 uv 的 MCPB 客户端打开 [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb)。安装后让客户端调用 `list_hosts` 查看主机清单，这一步无需建立 SSH 连接。[升级说明](CHANGELOG.md)
+[下载 v0.1.1](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) · [从源码启动](#-快速开始) · [升级说明](CHANGELOG.md)
+
+### 试一次巡检
+
+1. 用支持 uv 的 MCPB 客户端打开安装包，输入 **“调用 `list_hosts`，只显示主机 ID。”** 这一步只读取本地清单，无需连接 SSH。
+2. 配置一台测试主机，通过可信渠道核对 SSH 指纹并将公钥加入 `known_hosts`。输入 **“检查测试机的磁盘占用和容器资源用量，列出判断依据，保持服务运行。”**
+3. 独立 MCP 默认拒绝自定义 SSH 命令、服务重启和容器重启。在 OpsAgent 中，这三项操作需要人工审批。本地运维知识库仍可写入。
+
+**第一次使用卡在哪一步？** [告诉我们客户端和卡住的步骤](https://github.com/jack-chen-develop/opspilot/issues/new/choose)，或[分享你每天还在手动做的巡检](https://github.com/jack-chen-develop/opspilot/discussions)。如果项目帮你省了时间，欢迎点个 Star。
+
+[发展计划](ROADMAP.md) · [参与贡献](CONTRIBUTING.md)
 
 ---
 
@@ -27,7 +36,7 @@
 ## ✨ 核心特性
 
 - **标准 MCP 架构（内置 17 个运维工具）**：原生 OpenAI SDK + 官方 MCP SDK 实现完整闭环（支持 `stdio` 本地通信与 `streamable-http` 远程模式），零重型框架黑盒。
-- **实测省 72% 输入 Token**：
+- **单次排障示例中输入 Token 减少 72.8%**（详见下方实测）
   - 零额外 LLM 成本的**动态工具意图路由**（按当前问题只挂载 2~6 个相关工具，而非每轮塞入全量 17 份 Schema）
   - JSON Schema 冗余字段剥离（移除 `title` 等无用元数据）+ 工具返回首尾折叠
   - **智能上下文压缩（`/compact` + 自动阈值压缩）**：使用可配置的轻量小模型将早期冗长历史提炼为高密度摘要，大幅省 Token 又不失忆
@@ -86,6 +95,8 @@ flowchart LR
 
 ## 🚀 快速开始
 
+建议使用 Python 3.10 或 3.12，构建 Web 前端请使用 Node.js 22.20 或更高版本。
+
 ### 1. 安装后端依赖并构建前端
 ```bash
 python -m venv .venv
@@ -96,7 +107,10 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # 构建 React 前端控制台
-cd web && npm install && npm run build && cd ..
+cd web
+npm ci
+npm run build
+cd ..
 ```
 
 ### 2. 配置 `.env` 与主机清单

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+<rect width="1280" height="640" fill="#091920"/>
+<g font-family="Segoe UI" fill="#f4f8fa">
+<text x="90" y="139" fill="#65efc1" font-size="26" font-weight="bold" letter-spacing="4">LINUX / DOCKER / SSH</text>
+<text x="80" y="293" font-size="132" font-weight="bold" letter-spacing="-6">OpsPilot</text>
+<text x="90" y="382" font-size="45">Inspect multiple hosts</text>
+<text x="90" y="441" font-size="45">from one conversation.</text>
+<text x="92" y="532" fill="#9ebbc3" font-size="27">17 MCP tools   ·   Web console   ·   CLI</text>
+</g>
+<path d="M753 320h132M815 320V200q0-20 20-20h50M815 320v120q0 20 20 20h50" fill="none" stroke="#65efc1" stroke-width="4"/>
+<rect x="653" y="270" width="100" height="100" rx="22" fill="#65efc1"/>
+<path d="M677 302l18 18-18 18m28 0h22" fill="none" stroke="#091920" stroke-width="7"/>
+<g transform="translate(885 126)"><rect width="278" height="108" rx="16" fill="#132c37" stroke="#37626b" stroke-width="2"/><circle cx="39" cy="54" r="8" fill="#65efc1"/><text x="68" y="64" font-family="Consolas" font-size="32" fill="white">web-01</text><path d="M215 44h33m-33 12h33m-33 12h33" stroke="#77949b" stroke-width="4"/></g>
+<g transform="translate(885 266)"><rect width="278" height="108" rx="16" fill="#132c37" stroke="#37626b" stroke-width="2"/><circle cx="39" cy="54" r="8" fill="#ffbd69"/><text x="68" y="64" font-family="Consolas" font-size="32" fill="white">api-02</text><path d="M215 44h33m-33 12h33m-33 12h33" stroke="#77949b" stroke-width="4"/></g>
+<g transform="translate(885 406)"><rect width="278" height="108" rx="16" fill="#132c37" stroke="#37626b" stroke-width="2"/><circle cx="39" cy="54" r="8" fill="#65efc1"/><text x="68" y="64" font-family="Consolas" font-size="32" fill="white">db-03</text><path d="M215 44h33m-33 12h33m-33 12h33" stroke="#77949b" stroke-width="4"/></g>
+</svg>

@@ -1,4 +1,4 @@
-# OpsPilot — Multi-Host Linux Ops AI Agent & MCP Server
+# OpsPilot — Inspect Linux hosts and Docker over SSH
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/jack-chen-develop-opspilot-pp6hzz?v=fc8c64221c325231368dcff6b109d76d)](https://m8ven.ai/mcp/jack-chen-develop-opspilot-pp6hzz?s=readme)
 [![OpsPilot MCP Server – Glama](https://glama.ai/mcp/servers/jack-chen-develop/opspilot/badges/score.svg)](https://glama.ai/mcp/servers/jack-chen-develop/opspilot)
@@ -10,10 +10,19 @@
   <strong>English</strong> | <a href="./README.zh-CN.md">简体中文</a>
 </p>
 
-An engineering-first, zero-black-box **AI Ops Agent + Standard MCP (Model Context Protocol)** console for Linux & Docker servers.  
-Run it as a **Linear-style Dark Web Dashboard** (with EN / 中文 i18n, persistent multi-session memory, hot model switching), a **CLI assistant**, an **Alert-to-RCA webhook responder**, or mount its **17-tool MCP Server** directly into Cursor, Cherry Studio, LibreChat, or Claude Desktop.
+**Which host is running out of disk space? Which container is using the most memory?** Ask in the web console, the CLI or an MCP client such as Cursor or Claude Desktop. OpsPilot runs locally and exposes 17 tools.
 
-Open [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) in an MCPB client with uv support. After setup, ask it to call `list_hosts` to check the inventory before connecting over SSH. [Upgrade notes](CHANGELOG.md)
+[Download v0.1.1](https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb) · [Build from source](#quick-start) · [Upgrade notes](CHANGELOG.md)
+
+### Try one inspection
+
+1. Open the bundle in an MCPB client with uv support. Ask **“Call `list_hosts` and show only host IDs.”** This reads the local inventory without opening SSH.
+2. Configure a test host and [verify its SSH key](#ssh-trust-and-saved-credentials). Ask **“Check disk usage and Docker stats on my test host. Show the evidence and leave services running.”**
+3. Standalone MCP denies arbitrary SSH commands and service or container restarts by default. OpsAgent requires approval for those three tools. Local runbook writes are available.
+
+**Where did setup slow you down?** [Tell us your client and the step](https://github.com/jack-chen-develop/opspilot/issues/new/choose), or [suggest a check you still run by hand](https://github.com/jack-chen-develop/opspilot/discussions). If OpsPilot saved you time, a GitHub star helps others find it.
+
+[Roadmap](ROADMAP.md) · [Contribute](CONTRIBUTING.md)
 
 ---
 
@@ -28,7 +37,7 @@ Open [opspilot.mcpb](https://github.com/jack-chen-develop/opspilot/releases/down
 ## Key Features
 
 - **Standard MCP Architecture (17 Built-in Tools)**: Native OpenAI SDK + official MCP SDK (`stdio` & `streamable-http`), zero heavy agent framework bloat.
-- **72% Lower Input Token Cost**:
+- **72.8% fewer input tokens in one troubleshooting example** (see benchmark below)
   - Zero-LLM-cost **Dynamic Tool Routing** (only attaches 2–6 relevant tools per turn instead of all 17 schemas)
   - JSON Schema metadata stripping (`title` removal) + head/tail output folding
   - **Smart Context Compaction (`/compact` & auto-threshold)** using a configurable lightweight model — slashes tokens without losing session memory
@@ -87,6 +96,8 @@ Measured on a real troubleshooting query (`"之前我们排查过 caddy 报 502 
 
 ## Quick Start
 
+Use Python 3.10 or 3.12 and Node.js 22.20+ for the web build.
+
 ### 1. Install Backend & Build Frontend
 ```bash
 python -m venv .venv
@@ -97,7 +108,10 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # Build the React Web Console
-cd web && npm install && npm run build && cd ..
+cd web
+npm ci
+npm run build
+cd ..
 ```
 
 ### 2. Configure `.env` and `config/hosts.json`
