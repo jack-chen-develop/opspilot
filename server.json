@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.jack-chen-develop/opspilot",
   "title": "OpsPilot",
-  "description": "Monitor Linux hosts and Docker over SSH. Diagnose MySQL and Redis and search local runbooks.",
+  "description": "Inspect Linux hardware and Docker over SSH, diagnose MySQL and Redis, and search runbooks.",
   "repository": {
     "url": "https://github.com/jack-chen-develop/opspilot",
     "source": "github"
   },
-  "version": "0.1.1",
+  "version": "0.2.0",
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/jack-chen-develop/opspilot/releases/download/v0.1.1/opspilot.mcpb",
-      "fileSha256": "fc41b416cae87827c8cc17f286249fe15c390ffb8b58b711c0f161a5629e6012",
+      "identifier": "https://github.com/jack-chen-develop/opspilot/releases/download/v0.2.0/opspilot.mcpb",
+      "fileSha256": "643a741242d0ab5f55c39b0889b9987c144ea183de35200fc8d82b23f01e899c",
       "transport": {
         "type": "stdio"
       }

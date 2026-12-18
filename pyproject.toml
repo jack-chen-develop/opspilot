@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "opspilot-mcp"
-version = "0.1.1"
+version = "0.2.0"
 description = "Inspect Linux hosts and Docker over SSH via MCP, CLI, or Web Console."
 readme = "README.md"
 license = { file = "LICENSE" }

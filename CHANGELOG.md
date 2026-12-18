@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0 — 2026-12-18
+
+### Hardware diagnostics over SSH
+
+- Use the new read-only `diagnose_hardware` tool to compare CPU temperatures, SMART and NVMe health, GPU utilization, VRAM and power with CPU load and I/O wait.
+- Collect basic readings without installing Python or an agent on the remote host. Missing sensors and permissions are reported separately from hardware faults.
+
+### Web Console
+
+- Open **Hosts → Hardware health** to switch between hosts, refresh on demand or opt into one-minute refreshes. A separate example shows simulated readings.
+- **Deep check** previews the host, command and missing packages. After confirmation, OpsPilot installs supported utilities through apt-get, dnf or yum and checks again. This local-only action requires root or noninteractive sudo. GPU drivers are left unchanged.
+- Updated host and model selectors support keyboard navigation.
+
+### Installation
+
+Download `opspilot.mcpb` for the 18-tool MCP server. For the dashboard, use the [Web Console setup](https://github.com/jack-chen-develop/opspilot/blob/v0.2.0/README.md) · [中文说明](https://github.com/jack-chen-develop/opspilot/blob/v0.2.0/README.zh-CN.md).
+
+Hardware visibility depends on the host, drivers and device permissions. SMART queries may wake sleeping drives.
+
 ## 0.1.1 — 2026-12-17
 
 - Verify SSH host keys across pooled connections, connection tests and the terminal. Before upgrading, verify host fingerprints and provision known_hosts for the service account.
