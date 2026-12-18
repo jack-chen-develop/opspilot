@@ -14,7 +14,11 @@
 
 [![Investigate a 502, approve a simulated restart and review the audit trail](./docs/screenshots/demo-en.gif)](https://opspilot.dreambox.icu/)
 
-**Which host is running out of disk space? Which container is using the most memory?** Ask in the web console, the CLI or an MCP client such as Cursor or Claude Desktop. OpsPilot runs locally and exposes 17 tools.
+**Which host is running out of disk space? Which container is using the most memory?** Ask in the web console, the CLI or an MCP client such as Cursor or Claude Desktop. OpsPilot runs locally and exposes 18 tools.
+
+**Joint diagnostics (source build)** — Ask “Check CPU temperature, disk health and GPU memory against system load.” `diagnose_hardware` takes a read-only snapshot via SSH on Linux using standard shell utilities, procfs and sysfs. No remote Python or agent required. Basic readings include CPU temperature, disk capacity and read-only flags, and available DRM metrics. With timeout available, optional nvidia-smi and smartctl provide more detail (SMART requires awk and device access, checks up to eight drives and may wake them). Disk state alone cannot determine health. Missing probes report error, skipped devices report skipped, and unsupported values are null. The 85°C temperature, 80% CPU busy, 10% I/O wait and 95% VRAM thresholds are triage hints. A one-second CPU sample and sequential readings cannot establish causality or throttling. This is an on-demand check, not continuous alerting.
+
+**Deep check** — Open the local Web Console via localhost or 127.0.0.1 and click Deep check on a host card. A read-only SSH check runs first. If tools are missing, review the target and fixed install command. Confirm once within three minutes to install only missing smartmontools, coreutils or gawk via apt-get, dnf or yum as root or with noninteractive sudo, then automatically recheck. Dependencies may be installed and services started. GPU drivers and device permissions are left alone. Cancel to skip installation. After a disconnect or timeout verify package state before retrying. Keep the console private.
 
 [Download latest (.mcpb)](https://github.com/jack-chen-develop/opspilot/releases/latest/download/opspilot.mcpb) · [Build from source](#quick-start) · [Upgrade notes](CHANGELOG.md)
 
@@ -40,9 +44,9 @@
 
 ## Key Features
 
-- **Standard MCP Architecture (17 Built-in Tools)**: Native OpenAI SDK + official MCP SDK (`stdio` & `streamable-http`), zero heavy agent framework bloat.
+- **Standard MCP Architecture (18 Built-in Tools)**: Native OpenAI SDK + official MCP SDK (`stdio` & `streamable-http`), zero heavy agent framework bloat.
 - **72.8% fewer input tokens in one troubleshooting example** (see benchmark below)
-  - Zero-LLM-cost **Dynamic Tool Routing** (only attaches 2–6 relevant tools per turn instead of all 17 schemas)
+  - Zero-LLM-cost **Dynamic Tool Routing** (only attaches 2–6 relevant tools per turn instead of all 18 schemas)
   - JSON Schema metadata stripping (`title` removal) + head/tail output folding
   - **Smart Context Compaction (`/compact` & auto-threshold)** using a configurable lightweight model — slashes tokens without losing session memory
 - **Multi-Host SSH Connection Pool & SQLite History**:
@@ -73,7 +77,7 @@
 ```mermaid
 flowchart LR
     U[Web Dashboard / CLI / Alert Webhook] --> API[FastAPI + OpsAgent<br/>Dynamic Routing · Compaction · HITL]
-    API <-->|MCP JSON-RPC| MCP[ops_agent.mcp_server<br/>17 Ops / DB / Memory Tools]
+    API <-->|MCP JSON-RPC| MCP[ops_agent.mcp_server<br/>18 Ops / DB / Memory Tools]
     API <-->|OpenAI Protocol| LLM[Multi-Provider LLMs<br/>GLM · DeepSeek · Qwen · Ollama]
     MCP --> RED[Secret Redactor<br/>Auto-Mask Keys & Passwords]
     RED <--> POOL[SSHConnectionPool<br/>Multi-Host Persistent Sessions]
@@ -206,11 +210,11 @@ python main.py server --http
 
 ---
 
-### 17 MCP tools
+### 18 MCP tools
 
 | Category | Tools |
 |---|---|
-| Hosts and metrics | `list_hosts`, `check_system_health`, `list_processes`, `check_listening_ports`, `query_metric_history` |
+| Hosts and metrics | `list_hosts`, `check_system_health`, `diagnose_hardware`, `list_processes`, `check_listening_ports`, `query_metric_history` |
 | Services and logs | `check_service_status`, `read_remote_log` |
 | Docker | `check_docker_status`, `check_docker_stats`, `read_docker_logs` |
 | Databases | `diagnose_mysql`, `diagnose_redis` |

@@ -1,3 +1,5 @@
+import { HardwarePanel, type Completed } from './HardwarePanel'
+import { DeepCheck } from './DeepCheck'
 import { useState } from 'react'
 import { Loader2, Pencil, Play, Plus, RefreshCw, Server, Terminal, Trash2, X } from 'lucide-react'
 import { useT } from '../i18n'
@@ -46,6 +48,7 @@ export function HostsView({
   onRefreshHosts,
 }: Props) {
   const t = useT(lang)
+  const [completed, setCompleted] = useState<Completed>()
   const [filter, setFilter] = useState('')
   const [showModal, setShowModal] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -169,10 +172,10 @@ export function HostsView({
   )
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex items-center justify-between border-b border-zinc-800/80 px-6 py-4">
+    <div className="inventory flex h-full flex-col overflow-hidden">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800/80 px-6 py-4">
         <div>
-          <h1 className="text-sm font-semibold tracking-tight text-zinc-100">{t.hosts_title}</h1>
+          <h1 className="text-base font-semibold tracking-tight text-zinc-100">{t.hosts_title}</h1>
           <p className="mt-0.5 text-xs text-zinc-500">{t.hosts_sub}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -200,14 +203,15 @@ export function HostsView({
       </header>
 
       <div className="flex-1 space-y-6 overflow-y-auto p-6">
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <HardwarePanel hosts={hosts} lang={lang} completed={completed} />
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {visible.map((host) => {
             const m = metricsMap[host.host_id]
             const loading = !!loadingIds[host.host_id]
             return (
               <div
                 key={host.host_id}
-                className="flex flex-col justify-between rounded-lg border border-zinc-800 bg-[#111113] p-5"
+                className="host-card flex min-w-0 flex-col justify-between rounded-xl border border-zinc-800 bg-[#111113] p-5"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -263,7 +267,7 @@ export function HostsView({
                     </div>
                   </div>
 
-                  <p className="mt-3 text-xs text-zinc-500">{host.description || '—'}</p>
+                  <p className="mt-3 text-[13px] leading-5 text-zinc-400">{host.description || '—'}</p>
 
                   {m && m.online ? (
                     <div className="mt-4 space-y-3 rounded-md border border-zinc-800/80 bg-[#0c0c0e] p-3.5">
@@ -292,13 +296,13 @@ export function HostsView({
                       {m.error}
                     </div>
                   ) : (
-                    <div className="mt-4 rounded-md border border-dashed border-zinc-800 p-3 text-xs text-zinc-600">
+                    <div className="mt-4 rounded-lg bg-zinc-950/50 p-3 text-xs text-zinc-400">
                       {t.probe_hint}
                     </div>
                   )}
                 </div>
 
-                <div className="mt-4 flex items-center justify-between gap-2 border-t border-zinc-800/80 pt-3.5">
+                <div className="host-actions mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/80 pt-3.5">
                   <div className="flex min-w-0 flex-wrap gap-1">
                     {host.allowed_services.slice(0, 3).map((svc) => (
                       <span
@@ -309,7 +313,8 @@ export function HostsView({
                       </span>
                     ))}
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <DeepCheck onReport={setCompleted} host={host} lang={lang} />
                     <button
                       disabled={!host.enabled}
                       onClick={() => onOpenTerminal(host.host_id)}

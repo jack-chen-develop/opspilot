@@ -21,6 +21,7 @@ from ops_agent.config import load_inventory
 # Subagent 严格只允许使用只读巡检工具（绝不执行写操作）
 SUBAGENT_ALLOWED_TOOLS = {
     "check_system_health",
+    "diagnose_hardware",
     "check_docker_status",
     "check_docker_stats",
     "read_docker_logs",

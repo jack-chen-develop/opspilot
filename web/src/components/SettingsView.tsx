@@ -1,3 +1,4 @@
+import { Picker } from './Picker'
 import { useState } from 'react'
 import { Check, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { useT } from '../i18n'
@@ -107,32 +108,16 @@ export function SettingsView({ lang, data, onRefresh, onPrefsChange }: Props) {
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">{t.active_model}</label>
-                <select
-                  value={data.active_provider}
-                  onChange={(e) => onPrefsChange({ active_provider: e.target.value })}
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-zinc-600"
-                >
-                  {items.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.model})
-                    </option>
-                  ))}
-                </select>
+                <Picker label={t.active_model} value={data.active_provider}
+                  onChange={id => onPrefsChange({ active_provider: id })}
+                  options={items.map(p => ({ id: p.id, title: p.name, detail: p.model }))} />
               </div>
 
               <div>
                 <label className="mb-1.5 block text-xs font-medium text-zinc-400">{t.compact_model}</label>
-                <select
-                  value={data.compact_provider || data.active_provider}
-                  onChange={(e) => onPrefsChange({ compact_provider: e.target.value })}
-                  className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-zinc-600"
-                >
-                  {items.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.model})
-                    </option>
-                  ))}
-                </select>
+                <Picker label={t.compact_model} value={data.compact_provider || data.active_provider}
+                  onChange={id => onPrefsChange({ compact_provider: id })}
+                  options={items.map(p => ({ id: p.id, title: p.name, detail: p.model }))} />
               </div>
 
               <div className="flex items-end justify-between gap-3">

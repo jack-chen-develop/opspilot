@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "packaging" / "mcpb"
-MODULES = "__init__ approval audit config credentials mcp_server memory redactor ssh_pool storage".split()
+MODULES = "__init__ approval audit config credentials hardware hardware_probe mcp_server memory redactor ssh_pool storage".split()
 
 
 def build():

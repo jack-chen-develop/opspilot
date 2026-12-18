@@ -14,7 +14,11 @@
 
 [![排查 502 故障、批准模拟重启并查看审计记录](./docs/screenshots/demo-zh.gif)](https://opspilot.dreambox.icu/)
 
-**哪台机器的磁盘快满了？哪个容器最占内存？** 在 Web 控制台、命令行或 Cursor、Claude Desktop 中直接提问。OpsPilot 可在本地运行，通过 SSH 巡检多台主机，提供 17 个 MCP 工具。
+**哪台机器的磁盘快满了？哪个容器最占内存？** 在 Web 控制台、命令行或 Cursor、Claude Desktop 中直接提问。OpsPilot 可在本地运行，通过 SSH 巡检多台主机，提供 18 个 MCP 工具。
+
+**联合诊断（源码版）** — 试问「检查主机的 CPU 温度、硬盘健康和 GPU 显存，结合系统负载分析卡顿」。`diagnose_hardware` 经 SSH 运行只读快照，远端只需常规 Linux shell 和系统接口，无需 Python、安装代理或 sudo。自动读取 CPU 温度、磁盘容量与只读状态、显卡驱动公开的 DRM 指标。有 timeout 时自动尝试 nvidia-smi 和 smartctl（还需 awk 和设备读取权限，最多 8 块盘，可能唤醒休眠盘）。未取得 SMART 时无法判断寿命。缺失工具、权限或传感器会标为 error，跳过设备标为 skipped，不支持的数值为 null。温度 85°C、CPU 忙碌 80%、I/O 等待 10%、显存 95% 是排查提示阈值。约一秒的 CPU 采样和依次读取的硬件指标不能证明因果或降频，不提供持续告警。
+
+**一键深度检测** — 从本机 localhost 或 127.0.0.1 打开 Web 控制台，在主机卡片点击「深度检测」。系统先只读核对已启用的 SSH 主机。若工具齐全则直接检测，否则显示目标、缺失软件包和固定安装命令。3 分钟内确认一次后，以 root 或非交互 sudo 通过 apt-get、dnf 或 yum 安装缺失的 smartmontools、coreutils、gawk，再自动复检。包管理器可能安装依赖或启动服务，不安装 GPU 驱动，不修改设备权限。取消不安装。连接中断或超时后请先核实包管理器状态，系统不会自动重试安装。请勿将控制台暴露到公网。
 
 [下载最新安装包](https://github.com/jack-chen-develop/opspilot/releases/latest/download/opspilot.mcpb) · [从源码启动](#-快速开始) · [升级说明](CHANGELOG.md)
 
@@ -40,9 +44,9 @@
 
 ## ✨ 核心特性
 
-- **标准 MCP 架构（内置 17 个运维工具）**：原生 OpenAI SDK + 官方 MCP SDK 实现完整闭环（支持 `stdio` 本地通信与 `streamable-http` 远程模式），零重型框架黑盒。
+- **标准 MCP 架构（内置 18 个运维工具）**：原生 OpenAI SDK + 官方 MCP SDK 实现完整闭环（支持 `stdio` 本地通信与 `streamable-http` 远程模式），零重型框架黑盒。
 - **单次排障示例中输入 Token 减少 72.8%**（详见下方实测）
-  - 零额外 LLM 成本的**动态工具意图路由**（按当前问题只挂载 2~6 个相关工具，而非每轮塞入全量 17 份 Schema）
+  - 零额外 LLM 成本的**动态工具意图路由**（按当前问题只挂载 2~6 个相关工具，而非每轮塞入全量 18 份 Schema）
   - JSON Schema 冗余字段剥离（移除 `title` 等无用元数据）+ 工具返回首尾折叠
   - **智能上下文压缩（`/compact` + 自动阈值压缩）**：使用可配置的轻量小模型将早期冗长历史提炼为高密度摘要，大幅省 Token 又不失忆
 - **多主机 SSH 长连接池 & SQLite 历史趋势**：
@@ -73,7 +77,7 @@
 ```mermaid
 flowchart LR
     U[Web 控制台 / CLI / 告警 Webhook] --> API[FastAPI + OpsAgent<br/>动态省Token路由 · 上下文压缩 · HITL审批]
-    API <-->|MCP JSON-RPC| MCP[ops_agent.mcp_server<br/>17个运维 / DB / 记忆工具]
+    API <-->|MCP JSON-RPC| MCP[ops_agent.mcp_server<br/>18个运维 / DB / 记忆工具]
     API <-->|OpenAI 兼容协议| LLM[多模型供应商<br/>GLM · DeepSeek · Qwen · Ollama]
     MCP --> RED[Secret Redactor<br/>敏感密钥与密码自动脱敏]
     RED <--> POOL[SSHConnectionPool<br/>多主机长连接池]
@@ -206,11 +210,11 @@ python main.py server --http
 
 ---
 
-### 17 个 MCP 工具
+### 18 个 MCP 工具
 
 | 分类 | 工具 |
 |---|---|
-| 主机与指标 | `list_hosts`, `check_system_health`, `list_processes`, `check_listening_ports`, `query_metric_history` |
+| 主机与指标 | `list_hosts`, `check_system_health`, `diagnose_hardware`, `list_processes`, `check_listening_ports`, `query_metric_history` |
 | 服务与日志 | `check_service_status`, `read_remote_log` |
 | Docker | `check_docker_status`, `check_docker_stats`, `read_docker_logs` |
 | 数据库 | `diagnose_mysql`, `diagnose_redis` |

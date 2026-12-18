@@ -22,6 +22,7 @@ from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from ops_agent.agent import OpsAgent, TokenUsage, ToolCallTrace
+from ops_agent.deep_diagnostics import router as deep_router
 from ops_agent.audit import read_recent_audit_logs
 from ops_agent.config import PROJECT_ROOT, HostConfig, load_inventory, load_settings, save_inventory
 from ops_agent.memory import delete_runbook, load_runbooks, upsert_runbook
@@ -175,6 +176,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="OpsPilot API", lifespan=lifespan)
+app.include_router(deep_router)
 
 @app.exception_handler(CredentialError)
 async def credential_error(request, exc: CredentialError):

@@ -6,6 +6,7 @@ import atexit
 import logging
 import os
 import threading
+import time
 
 import paramiko
 
@@ -82,7 +83,7 @@ class SSHConnectionPool:
         self._clients[host.host_id] = ssh
         return ssh
 
-    def exec_command(self, host: HostConfig, command: str, timeout: int = 15) -> dict:
+    def exec_command(self, host: HostConfig, command: str, timeout: int = 15, *, output_limit: int = MAX_OUTPUT_CHARS) -> dict:
         if not host.hostname:
             return {"ok": False, "error": f"主机 '{host.host_id}' 未配置 hostname。"}
 
@@ -93,7 +94,7 @@ class SSHConnectionPool:
                     ssh = self._clients[host.host_id] if self._is_alive(host.host_id) else self._connect(host)
                     _, stdout, stderr = ssh.exec_command(command, timeout=timeout)
                     exit_code = stdout.channel.recv_exit_status()
-                    out = _compact_output(redact_secrets(stdout.read().decode("utf-8", errors="replace").strip()))
+                    out = _compact_output(redact_secrets(stdout.read().decode("utf-8", errors="replace").strip()), output_limit)
                     err = _compact_output(redact_secrets(stderr.read().decode("utf-8", errors="replace").strip()), 1500)
                     return {
                         "ok": exit_code == 0,
@@ -105,6 +106,29 @@ class SSHConnectionPool:
                     self.close_host(host.host_id)
                     if attempt == 1:
                         return {"ok": False, "error": "SSH 连接或执行失败，请检查主机密钥、认证信息和网络。"}
+
+    def install_once(self, host: HostConfig, command: str) -> dict:
+        """Use only the already checked connection. Never retry an uncertain write."""
+        with self._get_lock(host.host_id):
+            if not self._is_alive(host.host_id):
+                return {"ok": False}
+            try:
+                client = self._clients[host.host_id]
+                _, stdout, _ = client.exec_command(
+                    "export PATH=/usr/sbin:/usr/bin:/sbin:/bin; " + command +
+                    " </dev/null >/dev/null 2>&1", timeout=15)
+                channel = stdout.channel
+                deadline = time.monotonic() + 180
+                while not channel.exit_status_ready():
+                    if time.monotonic() >= deadline:
+                        channel.close()
+                        return {"ok": False}
+                    time.sleep(0.2)
+                code = channel.recv_exit_status()
+                return {"ok": code == 0, "exit_code": code}
+            except Exception:
+                self.close_host(host.host_id)
+                return {"ok": False}
 
     def close_host(self, host_id: str) -> None:
         client = self._clients.pop(host_id, None)

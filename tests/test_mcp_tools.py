@@ -8,6 +8,7 @@ from ops_agent.config import HostConfig, HostsInventory
 
 
 REMOTE = {
+    "diagnose_hardware": {},
     "check_system_health": {},
     "check_docker_status": {},
     "check_docker_stats": {},
@@ -77,7 +78,11 @@ class ToolTests(unittest.IsolatedAsyncioTestCase):
         for name, kwargs in REMOTE.items():
             with self.subTest(tool=name):
                 self.execute.reset_mock()
-                self.assertIn("sample", getattr(server, name)(**kwargs))
+                output = getattr(server, name)(**kwargs)
+                if name == "diagnose_hardware":
+                    self.assertIn("error", json.loads(output))
+                else:
+                    self.assertIn("sample", output)
                 self.execute.assert_called_once()
                 self.assertIs(self.execute.call_args.args[0], self.host)
 

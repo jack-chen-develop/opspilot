@@ -57,6 +57,6 @@ jobs:
           cd "$RUNNER_TEMP/bundle"
           python3 -m venv env
           env/bin/python -m pip install -r "$GITHUB_WORKSPACE/requirements-mcp.txt"
-          env/bin/python -c "import asyncio, server; from ops_agent.mcp_server import mcp; assert len(asyncio.run(mcp.list_tools())) == 17"
+          env/bin/python -c "import asyncio, server; from ops_agent.mcp_server import mcp; assert len(asyncio.run(mcp.list_tools())) == 18"
       - run: docker build -t opspilot:test .
       - run: docker run --rm opspilot:test python -c "import ops_agent.mcp_server"

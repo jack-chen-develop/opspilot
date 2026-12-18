@@ -48,6 +48,10 @@ TOOL_ROUTE_RULES: list[tuple[tuple[str, ...], set[str]]] = [
         {"check_docker_status", "check_docker_stats", "read_docker_logs", "restart_docker_container"},
     ),
     (
+        ("硬件", "巡检", "温度", "高温", "降频", "显存", "硬盘", "磁盘健康", "gpu", "smart", "nvme", "ssd", "hardware", "temperature", "overheat", "iowait"),
+        {"diagnose_hardware", "check_system_health", "list_processes", "check_docker_stats"},
+    ),
+    (
         ("巡检", "健康", "内存", "磁盘", "cpu", "负载", "swap", "uptime"),
         {"check_system_health", "check_docker_status", "check_docker_stats"},
     ),

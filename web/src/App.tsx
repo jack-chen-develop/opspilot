@@ -1,3 +1,4 @@
+import { Picker } from './components/Picker'
 import { useCallback, useEffect, useState } from 'react'
 import {
   BookOpen,
@@ -44,7 +45,7 @@ export default function App() {
   })
   const t = useT(lang)
 
-  const [tab, setTab] = useState<Tab>('chat')
+  const [tab, setTab] = useState<Tab>(() => window.location.hash === '#hosts' ? 'hosts' : 'chat')
   const [terminalHostId, setTerminalHostId] = useState<string>('')
   const [terminalMounted, setTerminalMounted] = useState(false)
   const [info, setInfo] = useState<AppInfo | null>(null)
@@ -416,17 +417,9 @@ export default function App() {
           {/* Hot Model Switcher */}
           {providers && providers.items.length > 0 && (
             <div className="border-b border-zinc-800/60 px-3 py-2.5">
-              <select
-                value={providers.active_provider}
-                onChange={(e) => handlePrefsChange({ active_provider: e.target.value })}
-                className="w-full rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 font-mono text-[11px] text-zinc-200 outline-none focus:border-zinc-600"
-              >
-                {providers.items.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.model} · {p.name}
-                  </option>
-                ))}
-              </select>
+              <Picker label={t.active_model} value={providers.active_provider}
+                onChange={id => handlePrefsChange({ active_provider: id })}
+                options={providers.items.map(p => ({ id: p.id, title: p.model, detail: p.name }))} />
             </div>
           )}
 

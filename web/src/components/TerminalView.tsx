@@ -1,3 +1,4 @@
+import { Picker } from './Picker'
 import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -167,17 +168,8 @@ export function TerminalView({ lang, visible, hosts, initialHostId, onSendToAI }
       <header className="flex items-center justify-between border-b border-zinc-800/80 px-5 py-3">
         <div className="flex items-center gap-3">
           <h1 className="text-sm font-semibold tracking-tight text-zinc-100">{t.terminal_title}</h1>
-          <select
-            value={selectedHost}
-            onChange={(e) => setSelectedHost(e.target.value)}
-            className="rounded-md border border-zinc-800 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-zinc-200 outline-none focus:border-zinc-600"
-          >
-            {enabledHosts.map((h) => (
-              <option key={h.host_id} value={h.host_id}>
-                {h.host_id} ({h.user}@{h.hostname})
-              </option>
-            ))}
-          </select>
+          <Picker host label={lang === 'zh' ? '终端主机' : 'Terminal host'} value={selectedHost}
+            onChange={setSelectedHost} options={enabledHosts.map(h => ({ id: h.host_id, title: h.host_id, detail: h.user + '@' + h.hostname }))} />
           <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
             <span
               className={`h-2 w-2 rounded-full ${

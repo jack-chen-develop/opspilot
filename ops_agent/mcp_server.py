@@ -20,6 +20,7 @@ try:
 except ImportError:
     from mcp.server.fastmcp import FastMCP as MCPServer
 
+from ops_agent import hardware
 from ops_agent.approval import ApprovalGate, KEY_ENV
 from ops_agent.audit import write_audit_log
 from ops_agent.config import HostConfig, load_inventory
@@ -150,6 +151,19 @@ def list_hosts() -> str:
 # ============================================================================
 # 2. 只读巡检工具
 # ============================================================================
+
+@mcp.tool(annotations=ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False,
+    idempotentHint=True, openWorldHint=True,
+))
+def diagnose_hardware(host: HostId = "") -> str:
+    """通过 SSH 只读检查 Linux CPU 温度、磁盘 SMART、NVIDIA GPU，并结合 CPU 和 I/O 负载诊断。返回 JSON 快照与建议，error 或 skipped 表示未完整采集，空建议不保证健康。"""
+    cfg, err = _resolve_host(host)
+    if err or cfg is None:
+        return err or "未知主机错误"
+    result = ssh_pool.exec_command(cfg, hardware.PROBE_COMMAND, timeout=20, output_limit=16000)
+    return hardware.report(cfg.host_id, result)
+
 
 @mcp.tool(annotations=ToolAnnotations(
     readOnlyHint=True, destructiveHint=False,
@@ -577,7 +591,7 @@ def daily_inspection(host: str = "") -> str:
     target = f"主机 `{host}`" if host else "默认主机"
     return (
         f"请对 {target} 执行一次完整的日常巡检：\n"
-        f"1. 调用 check_system_health 检查宿主机负载、内存、磁盘（关注超过 80% 的指标）；\n"
+        f"1. 调用 check_system_health 并调用 diagnose_hardware 联合检查硬件、宿主机负载、内存、磁盘（关注超过 80% 的指标）；\n"
         f"2. 调用 check_docker_status 和 check_docker_stats 检查所有容器状态及 CPU/内存占用；\n"
         f"3. 如发现有异常退出或资源异常的容器，调用 read_docker_logs 查看其最近报错日志；\n"
         f"4. 最后输出清晰的结构化巡检结论（总体状态 🟢/🟡/🔴、关键指标、风险项与建议）。"
