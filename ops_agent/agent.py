@@ -5,6 +5,9 @@
 
 import os
 import secrets
+from ops_agent import costs
+from ops_agent.scheduler import inspect_local, format_notification_markdown
+from ops_agent.config import load_inventory
 import inspect
 import json
 import logging
@@ -176,6 +179,34 @@ def default_cli_approval(tool_name: str, args: dict) -> bool:
     return answer == "y"
 
 
+def _safe_start(messages, start):
+    # Never split an assistant tool request from its responses.
+    while start > 1 and messages[start]["role"] == "tool":
+        start -= 1
+    return start
+
+
+def _model_messages(messages):
+    """Keep the newest tool batch intact. Trim replay only, never the trace."""
+    result = messages.copy()
+    latest = True
+    budget = 4000
+    for i in range(len(messages) - 1, 0, -1):
+        msg = messages[i]
+        if msg["role"] != "tool":
+            latest = False
+            continue
+        content = msg.get("content")
+        if latest or not isinstance(content, str):
+            continue
+        limit = max(MAX_OLD_TOOL_MSG_CHARS, min(1200, budget))
+        budget -= min(len(content), limit)
+        if len(content) > limit:
+            half = limit // 2
+            result[i] = dict(msg, content=content[:half] + "\n...[truncated]...\n" + content[-half:])
+    return result
+
+
 class OpsAgent:
     """支持 async with 生命周期管理的多主机运维 MCP Agent。"""
 
@@ -229,6 +260,7 @@ class OpsAgent:
         用指定的压缩模型把较早的历史对话与工具输出总结为一段高密度摘要，
         保留 system + 摘要 + 最近 keep_recent 条消息，大幅降低后续 Token 消耗且不失忆。
         """
+        keep_recent = max(1, keep_recent)
         before_count = len(self.messages)
         if before_count <= keep_recent + 2:
             return {
@@ -240,8 +272,12 @@ class OpsAgent:
             }
 
         system_msg = self.messages[0]
-        old_slice = self.messages[1:-keep_recent]
-        recent_slice = self.messages[-keep_recent:]
+        start = _safe_start(self.messages, before_count - keep_recent)
+        if start <= 1:
+            return {"compacted": False, "before_messages": before_count,
+                    "after_messages": before_count, "summary": "", "message": "No complete history to compact."}
+        old_slice = _model_messages(self.messages)[1:start]
+        recent_slice = self.messages[start:]
 
         # 构造待压缩文本（避免把超长原始 JSON 全部塞进去）
         transcript_lines = []
@@ -277,6 +313,7 @@ class OpsAgent:
             temperature=0.1,
             extra_body={"thinking": {"type": "disabled"}},
         )
+        costs.record("compact", costs.key(compact_cfg), usage=resp.usage)
         summary = (resp.choices[0].message.content or "").strip()
 
         summary_msg = {
@@ -351,7 +388,7 @@ class OpsAgent:
         ]
 
     def _select_tools_for_turn(self, user_question: str) -> list[dict]:
-        """根据问题意图动态筛选最小工具子集，避免每轮携带全部 14 个工具 Schema 浪费 Token。"""
+        """根据问题意图动态筛选最小工具子集，避免每轮携带全部 工具 Schema 浪费 Token。"""
         q = user_question.lower()
         selected_names: set[str] = set()
 
@@ -363,8 +400,10 @@ class OpsAgent:
         if not selected_names:
             return self.openai_tools
 
-        # 保留当前对话历史上已经调用过的工具，确保上下文连贯
-        for msg in self.messages:
+        # Carry over tools from just the preceding turn.
+        for msg in reversed(self.messages[:-1]):
+            if msg["role"] == "user":
+                break
             for tc in msg.get("tool_calls") or []:
                 name = tc.get("function", {}).get("name")
                 if name:
@@ -383,9 +422,10 @@ class OpsAgent:
         for msg in self.messages[1:-6]:
             if msg.get("role") == "tool" and isinstance(msg.get("content"), str):
                 if len(msg["content"]) > MAX_OLD_TOOL_MSG_CHARS:
-                    msg["content"] = msg["content"][:MAX_OLD_TOOL_MSG_CHARS] + "\n...(历史工具输出已压缩)"
+                    msg["content"] = msg["content"][:MAX_OLD_TOOL_MSG_CHARS // 2] + "\n...(历史工具输出已压缩)" + msg["content"][-(MAX_OLD_TOOL_MSG_CHARS // 2):]
         if len(self.messages) > MAX_HISTORY_MESSAGES:
-            self.messages = [self.messages[0]] + self.messages[-(MAX_HISTORY_MESSAGES - 1):]
+            start = _safe_start(self.messages, len(self.messages) - MAX_HISTORY_MESSAGES + 1)
+            self.messages = [self.messages[0]] + self.messages[start:]
 
     @staticmethod
     def _extract_tool_text(call_result) -> str:
@@ -396,10 +436,7 @@ class OpsAgent:
         return "\n".join(parts) if parts else "(工具未返回内容)"
 
     async def get_inspection_prompt(self, host: str = "") -> str:
-        assert self.session is not None
-        args = {"host": host} if host else {}
-        resp = await self.session.get_prompt("daily_inspection", arguments=args)
-        return resp.messages[0].content.text
+        return f"/inspect {host}".strip()
 
     async def ask(
         self,
@@ -412,8 +449,33 @@ class OpsAgent:
     ) -> AgentTurnResult:
         assert self.session is not None
         turn_start = time.perf_counter()
+        if user_question.split()[:1] == ["/inspect"] or user_question.strip() in {"日常巡检", "巡检"}:
+            parts = user_question.split(maxsplit=1)
+            cfg = load_inventory().get_host(parts[1] if len(parts) > 1 else "")
+            report = await inspect_local(cfg)
+            answer = "本地巡检 · 0 Token\n\n" + format_notification_markdown([report])[1]
+            self._compact_history()
+            self.messages.extend([{"role": "user", "content": user_question},
+                                  {"role": "assistant", "content": answer}])
+            if on_token:
+                await on_token(answer)
+            if self.verbose:
+                print(answer)
+            return AgentTurnResult(answer=answer, total_duration_ms=int((time.perf_counter()-turn_start)*1000))
+
+        main_key = f"{self.active_provider_id}/{self.model}"
+        cheap = None if self.enable_thinking else costs.route(self.store, user_question)
+        args = (user_question, max_steps, on_token, on_tool_start, on_tool_end, on_route,
+                turn_start, main_key, cheap)
+        if cheap:
+            async with AsyncOpenAI(api_key=cheap.resolve_api_key(), base_url=cheap.base_url) as client:
+                return await self._ask_model(*args, client, cheap.model)
+        return await self._ask_model(*args, self.client, self.model)
+
+    async def _ask_model(self, user_question, max_steps, on_token, on_tool_start, on_tool_end,
+                         on_route, turn_start, main_key, cheap, client, model):
         # 如果开启了自动上下文压缩且历史消息超过阈值，先自动做一次摘要压缩
-        if self.store.auto_compact_enabled and len(self.messages) >= self.store.auto_compact_threshold:
+        if not cheap and self.store.auto_compact_enabled and len(self.messages) >= self.store.auto_compact_threshold:
             try:
                 await self.compact_context(keep_recent=4)
             except Exception:
@@ -425,6 +487,11 @@ class OpsAgent:
         turn_usage = TokenUsage()
         final_answer = ""
         active_tools = self._select_tools_for_turn(user_question)
+        turn_start_idx = len(self.messages) - 1
+        if cheap:
+            allowed = {"list_hosts", "check_system_health", "check_docker_status",
+                       "check_docker_stats", "list_processes", "check_listening_ports"}
+            active_tools = [t for t in active_tools if t["function"]["name"] in allowed]
         active_names = [t["function"]["name"] for t in active_tools]
         if on_route is not None:
             await on_route(active_names, len(self.openai_tools))
@@ -435,9 +502,11 @@ class OpsAgent:
             if self.verbose:
                 print(f"\n--- [第 {step} 轮思考] ---")
 
-            stream = await self.client.chat.completions.create(
-                model=self.model,
-                messages=self.messages,
+            sent = [self.messages[0], *self.messages[turn_start_idx:]] if cheap else self.messages
+            reported = None
+            stream = await client.chat.completions.create(
+                model=model,
+                messages=_model_messages(sent),
                 tools=active_tools,
                 temperature=0.2,
                 stream=True,
@@ -453,6 +522,7 @@ class OpsAgent:
             async for chunk in stream:
                 usage_obj = getattr(chunk, "usage", None)
                 if usage_obj is not None:
+                    reported = usage_obj
                     p_tok = getattr(usage_obj, "prompt_tokens", 0) or 0
                     c_tok = getattr(usage_obj, "completion_tokens", 0) or 0
                     details = getattr(usage_obj, "prompt_tokens_details", None)
@@ -499,6 +569,8 @@ class OpsAgent:
                         if tc.function and tc.function.arguments:
                             tool_calls_map[idx]["function"]["arguments"] += tc.function.arguments
 
+            costs.record("economy" if cheap else "main", costs.key(cheap) if cheap else main_key,
+                         main_key, reported)
             if self.verbose and printed_header:
                 print()
 
@@ -520,6 +592,9 @@ class OpsAgent:
 
             for tc in tool_calls:
                 tool_name = tc["function"]["name"]
+                if cheap and tool_name not in active_names:
+                    self.messages.append({"role": "tool", "tool_call_id": tc["id"], "content": "Read-only route: unavailable"})
+                    continue
                 raw_args = tc["function"]["arguments"] or "{}"
                 args = json.loads(raw_args)
                 sensitive = self.is_sensitive_tool(tool_name)
@@ -550,6 +625,7 @@ class OpsAgent:
                 event = 'tool_returned'
                 if tool_name == "dispatch_host_subagents":
                     tool_output = await run_parallel_host_subagents(
+                        usage_key=main_key,
                         client=self.client,
                         model=self.model,
                         session=self.session,

@@ -5,6 +5,10 @@
 """
 
 import json
+import os
+import tempfile
+from functools import wraps
+from ops_agent.redactor import redact_secrets
 from datetime import datetime
 from pathlib import Path
 
@@ -35,12 +39,33 @@ def load_runbooks() -> list[RunbookEntry]:
 
 def _save_all(entries: list[RunbookEntry]) -> None:
     MEMORY_DIR.mkdir(parents=True, exist_ok=True)
-    RUNBOOKS_PATH.write_text(
-        json.dumps([e.model_dump() for e in entries], ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    with tempfile.NamedTemporaryFile(dir=MEMORY_DIR, delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        path.write_text(json.dumps([e.model_dump() for e in entries], ensure_ascii=False,
+                                   indent=2), encoding="utf-8")
+        os.replace(path, RUNBOOKS_PATH)
+    finally:
+        path.unlink(missing_ok=True)
 
 
+def _serialized(fn):
+    @wraps(fn)
+    def write(*args, **kwargs):
+        MEMORY_DIR.mkdir(parents=True, exist_ok=True)
+        with RUNBOOKS_PATH.with_suffix(".lock").open("a+b") as lock:
+            lock.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            return fn(*args, **kwargs)
+    return write
+
+
+@_serialized
 def upsert_runbook(
     title: str,
     symptoms: str,
@@ -50,6 +75,9 @@ def upsert_runbook(
 ) -> RunbookEntry:
     """保存或更新一条运维经验（标题相同则自动覆盖更新，避免重复堆积）。"""
     entries = load_runbooks()
+    title, symptoms, root_cause, solution, host = map(
+        redact_secrets, (title, symptoms, root_cause, solution, host)
+    )
     now_str = datetime.now().astimezone().isoformat(timespec="seconds")
 
     for idx, item in enumerate(entries):
@@ -67,7 +95,9 @@ def upsert_runbook(
             _save_all(entries)
             return updated
 
-    new_id = f"RB-{len(entries) + 1:03d}"
+    numbers = (e.id[3:] for e in entries if e.id.startswith("RB-"))
+    next_id = max((int(n) for n in numbers if n.isdecimal()), default=0) + 1
+    new_id = f"RB-{next_id:03d}"
     entry = RunbookEntry(
         id=new_id,
         title=title.strip(),
@@ -100,6 +130,7 @@ def search_runbooks(query: str = "", limit: int = 5) -> list[RunbookEntry]:
     return [e for _, e in scored[:limit]]
 
 
+@_serialized
 def delete_runbook(runbook_id: str) -> bool:
     """按 ID 删除指定运维经验。"""
     entries = load_runbooks()

@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
 from pydantic import BaseModel
 
+from ops_agent import costs
 from ops_agent.agent import OpsAgent, TokenUsage, ToolCallTrace
 from ops_agent.deep_diagnostics import router as deep_router
 from ops_agent.audit import read_recent_audit_logs
@@ -633,6 +634,20 @@ async def compact_chat(body: SessionActionRequest | None = None):
         return res
 
 
+@app.get("/api/costs")
+async def get_costs():
+    return {"policy": costs.policy(), "rows": costs.totals()}
+
+
+@app.put("/api/costs")
+async def save_costs(body: costs.Policy):
+    store = load_providers_store()
+    if body.economy and not any(costs.key(p) == body.economy and p.resolve_api_key()
+                                for p in store.providers.values()):
+        raise HTTPException(400, "请先为经济模型配置密钥")
+    return costs.policy(body)
+
+
 @app.get("/api/providers")
 async def api_list_providers():
     store = load_providers_store()
@@ -677,6 +692,8 @@ async def api_upsert_provider(body: ProviderUpsert):
     save_providers_store(store)
     if state.agent and store.active_provider == pid:
         state.agent.reload_provider(pid)
+    elif state.agent:
+        state.agent.store = store
     return {"ok": True, "id": pid}
 
 

@@ -48,6 +48,7 @@ async def run_host_subagent(
     host_id: str,
     goal: str,
     max_steps: int = 4,
+    usage_key: str = "",
 ) -> dict:
     """针对单台主机运行一个上下文隔离的只读 Subagent。"""
     t0 = time.perf_counter()
@@ -76,6 +77,8 @@ async def run_host_subagent(
             temperature=0.1,
             extra_body={"thinking": {"type": "disabled"}},
         )
+        from ops_agent.costs import record
+        record("subagent", usage_key or model, usage=resp.usage)
         if resp.usage:
             total_tokens += (resp.usage.prompt_tokens or 0) + (resp.usage.completion_tokens or 0)
 
@@ -132,6 +135,7 @@ async def run_parallel_host_subagents(
     all_openai_tools: list[dict],
     host_ids: list[str] | None = None,
     goal: str = "检查系统负载、内存、磁盘与 Docker 容器健康状态",
+    usage_key: str = "",
 ) -> str:
     """
     Coordinator 并发调度入口：
@@ -154,7 +158,7 @@ async def run_parallel_host_subagents(
     # 核心：asyncio.gather 并发执行所有主机的 Subagent！
     reports = await asyncio.gather(
         *(
-            run_host_subagent(client, model, session, readonly_tools, hid, goal)
+            run_host_subagent(client, model, session, readonly_tools, hid, goal, usage_key=usage_key)
             for hid in targets
         ),
         return_exceptions=True,

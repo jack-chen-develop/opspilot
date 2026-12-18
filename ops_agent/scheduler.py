@@ -1,20 +1,15 @@
-"""
-定时巡检与结构化报告模块：
-1. 调用 OpsAgent 对一台或多台主机执行巡检（非交互模式自动拒绝一切敏感变更，保证绝对安全）。
-2. 用 Pydantic 结构化输出解析巡检结果（GREEN / YELLOW / RED），避免靠正则判断告警级别。
-3. 仅当存在异常（YELLOW/RED）或开启 NOTIFY_ALWAYS=true 时触发 Webhook 推送。
-4. 支持单次运行（inspect）与内置定时循环（schedule --interval / --daily）。
-"""
-
+"""Local Linux health checks and scheduled webhook reports."""
 import asyncio
-import json
+import math
 from datetime import datetime, timedelta
 from typing import Literal
 
-from openai import AsyncOpenAI
+from ops_agent.ssh_pool import ssh_pool
+from ops_agent.storage import record_metric_snapshot
+from ops_agent.costs import record
 from pydantic import BaseModel, Field
 
-from ops_agent.agent import OpsAgent
+
 from ops_agent.config import AppSettings, load_inventory, load_settings
 from ops_agent.notifier import send_webhook_notification
 
@@ -32,35 +27,53 @@ class HostInspectionReport(BaseModel):
 STATUS_BADGE = {"GREEN": "🟢 正常", "YELLOW": "🟡 关注", "RED": "🔴 告警"}
 
 
-async def _structure_report(
-    client: AsyncOpenAI,
-    model: str,
-    host_id: str,
-    raw_report: str,
-) -> HostInspectionReport:
-    """用 Pydantic + JSON 模式把巡检自然语言报告转为强类型对象。"""
-    schema_json = json.dumps(HostInspectionReport.model_json_schema(), ensure_ascii=False, indent=2)
-    resp = await client.chat.completions.create(
-        model=model,
-        messages=[
-            {
-                "role": "system",
-                "content": (
-                    "请把下面这份运维巡检报告提取为严格的 JSON，不要输出任何额外文字。\n"
-                    f"必须严格符合以下 JSON Schema：\n{schema_json}"
-                ),
-            },
-            {
-                "role": "user",
-                "content": f"主机 ID: {host_id}\n\n巡检报告原文：\n{raw_report}",
-            },
-        ],
-        response_format={"type": "json_object"},
-        temperature=0.1,
-        extra_body={"thinking": {"type": "disabled"}},
-    )
-    raw_json = resp.choices[0].message.content or "{}"
-    return HostInspectionReport.model_validate_json(raw_json)
+PROBE = """
+export LC_ALL=C
+awk '{print $1}' /proc/loadavg
+getconf _NPROCESSORS_ONLN
+awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} END{if(t && a!="") print 100*(1-a/t)}' /proc/meminfo
+df -P / | awk 'NR==2 {print $5}'
+if command -v docker >/dev/null; then
+  rows=$(docker ps -a --format '{{.Status}}') || exit 1
+  printf '%s\\n' "$rows" | awk 'NF{n++; if(/^Up / && !/unhealthy/) h++} END{print h+0 "/" n+0}'
+else echo NO_DOCKER; fi
+"""
+
+
+async def inspect_local(cfg):
+    res = await asyncio.to_thread(ssh_pool.exec_command, cfg, PROBE, 15)
+    try:
+        if not res.get("ok"):
+            raise ValueError
+        load, cores, mem, disk, containers = res["stdout"].splitlines()
+        load, cores, mem, disk = float(load), int(cores), float(mem), float(disk.rstrip("%"))
+        if containers != "NO_DOCKER":
+            healthy, total = map(int, containers.split("/"))
+            if not 0 <= healthy <= total:
+                raise ValueError
+        if not (math.isfinite(load) and load >= 0 and cores > 0 and 0 <= mem <= 100 and 0 <= disk <= 100):
+            raise ValueError
+    except (ValueError, KeyError):
+        return HostInspectionReport(host_id=cfg.host_id, status="RED", summary="采集失败，无法判断健康状态",
+                                    alerts=["SSH 或指标不可用"], recommendations=["检查连接、系统命令及 Docker 权限"])
+    alerts = []
+    status = "GREEN"
+    for label, value in (("每核负载", load / cores * 100), ("内存", mem), ("根分区", disk)):
+        if value >= 80:
+            alerts.append(f"{label} {value:.1f}%")
+            if value >= 95:
+                status = "RED"
+    if containers == "NO_DOCKER":
+        containers = "未安装"
+    elif healthy < total:
+        alerts.append("存在非运行或不健康容器，请核对预期状态")
+    if alerts and status == "GREEN":
+        status = "YELLOW"
+    summary = f"1 分钟负载 {load:g} / {cores} 核 · 内存 {mem:.1f}% · 根分区 {disk:g}% · Docker {containers}"
+    record_metric_snapshot(cfg.host_id, load, mem, disk, containers, status, summary)
+    record("local")
+    return HostInspectionReport(host_id=cfg.host_id, status=status, summary=summary, alerts=alerts,
+                                recommendations=["请对异常项执行专项诊断"] if alerts else [])
 
 
 def format_notification_markdown(reports: list[HostInspectionReport]) -> tuple[str, str]:
@@ -109,24 +122,7 @@ async def run_inspection_once(
         print("没有已启用的巡检主机，请检查 config/hosts.json。")
         return []
 
-    reports: list[HostInspectionReport] = []
-
-    # 定时/无人值守巡检默认自动拒绝一切敏感变更，确保绝对安全
-    async with OpsAgent(
-        settings=settings,
-        approval_callback=lambda name, args: False,
-        enable_thinking=False,
-        verbose=verbose,
-    ) as agent:
-        for cfg in targets:
-            print(f"\n{'=' * 60}")
-            print(f"正在巡检主机：{cfg.host_id} ({cfg.hostname}) - {cfg.description}")
-            print("=" * 60)
-            agent.reset_conversation()
-            prompt = await agent.get_inspection_prompt(host=cfg.host_id)
-            turn = await agent.ask(prompt)
-            report = await _structure_report(agent.client, agent.model, cfg.host_id, turn.answer)
-            reports.append(report)
+    reports = [await inspect_local(cfg) for cfg in targets]
 
     title, md_body = format_notification_markdown(reports)
     print("\n" + "=" * 60)

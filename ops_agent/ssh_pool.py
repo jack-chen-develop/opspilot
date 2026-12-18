@@ -39,6 +39,32 @@ def _compact_output(text: str, max_chars: int = MAX_OUTPUT_CHARS) -> str:
     return f"{text[:head]}\n\n... [中间省略 {omitted} 字符以节省 Token] ...\n\n{text[-tail:]}"
 
 
+def _collect(channel, timeout):
+    deadline = time.monotonic() + timeout
+    out, err = bytearray(), bytearray()
+    try:
+        while time.monotonic() < deadline:
+            if channel.recv_ready():
+                out.extend(channel.recv(32768))
+            if channel.recv_stderr_ready():
+                err.extend(channel.recv_stderr(32768))
+            if len(out) + len(err) > 8 * 1024 * 1024:
+                raise OverflowError
+            if channel.recv_ready() or channel.recv_stderr_ready():
+                continue
+            if channel.exit_status_ready() and (channel.eof_received or channel.closed):
+                if channel.recv_ready() or channel.recv_stderr_ready():
+                    continue
+                status = channel.recv_exit_status()
+                if status == -1:
+                    raise EOFError
+                return status, out, err
+            time.sleep(0.01)
+        raise TimeoutError
+    finally:
+        channel.close()
+
+
 class SSHConnectionPool:
     def __init__(self) -> None:
         self._clients: dict[str, paramiko.SSHClient] = {}
@@ -89,13 +115,15 @@ class SSHConnectionPool:
 
         lock = self._get_lock(host.host_id)
         with lock:
+            submitted = False
             for attempt in range(2):
                 try:
                     ssh = self._clients[host.host_id] if self._is_alive(host.host_id) else self._connect(host)
+                    submitted = True
                     _, stdout, stderr = ssh.exec_command(command, timeout=timeout)
-                    exit_code = stdout.channel.recv_exit_status()
-                    out = _compact_output(redact_secrets(stdout.read().decode("utf-8", errors="replace").strip()), output_limit)
-                    err = _compact_output(redact_secrets(stderr.read().decode("utf-8", errors="replace").strip()), 1500)
+                    exit_code, stdout, stderr = _collect(stdout.channel, timeout)
+                    out = _compact_output(redact_secrets(stdout.decode("utf-8", errors="replace").strip()), output_limit)
+                    err = _compact_output(redact_secrets(stderr.decode("utf-8", errors="replace").strip()), 1500)
                     return {
                         "ok": exit_code == 0,
                         "exit_code": exit_code,
@@ -104,6 +132,8 @@ class SSHConnectionPool:
                     }
                 except Exception:
                     self.close_host(host.host_id)
+                    if submitted:
+                        return {"ok": False, "error": "SSH command outcome unknown (connection, timeout or 8 MiB limit). Verify state before retrying."}
                     if attempt == 1:
                         return {"ok": False, "error": "SSH 连接或执行失败，请检查主机密钥、认证信息和网络。"}
 

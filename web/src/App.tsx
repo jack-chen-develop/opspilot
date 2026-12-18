@@ -1,3 +1,5 @@
+import { Costs } from './Costs'
+import { Wallet } from 'lucide-react'
 import { Picker } from './components/Picker'
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -35,7 +37,7 @@ import type {
   SessionSummary,
 } from './types'
 
-type Tab = 'chat' | 'terminal' | 'hosts' | 'runbooks' | 'audit' | 'settings'
+type Tab = 'costs' | 'chat' | 'terminal' | 'hosts' | 'runbooks' | 'audit' | 'settings'
 
 export default function App() {
   const [lang, setLang] = useState<Lang>(() => {
@@ -389,6 +391,7 @@ export default function App() {
     { id: 'hosts', label: t.nav_hosts, icon: Server, badge: hosts.filter((h) => h.enabled).length },
     { id: 'runbooks', label: t.nav_runbooks, icon: BookOpen, badge: runbooks.length },
     { id: 'audit', label: t.nav_audit, icon: ClipboardList, badge: audits.length },
+    { id: 'costs', label: lang === 'en' ? 'Costs' : '费用看板', icon: Wallet },
     { id: 'settings', label: t.nav_settings, icon: SlidersHorizontal },
   ]
 
@@ -560,6 +563,7 @@ export default function App() {
 
       {/* Main Content */}
       <main className="flex-1 overflow-hidden">
+        {tab === 'costs' && providers && <Costs providers={providers} en={lang === 'en'} />}
         {tab === 'chat' && (
           <ChatView
             lang={lang}
