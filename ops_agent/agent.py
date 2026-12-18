@@ -29,7 +29,7 @@ from openai import AsyncOpenAI
 from ops_agent.audit import write_audit_log
 from ops_agent.config import AppSettings, load_settings
 from ops_agent.providers import ProviderConfig, load_providers_store
-from ops_agent.subagent import run_parallel_host_subagents
+from ops_agent.subagent import SUBAGENT_ALLOWED_TOOLS, run_parallel_host_subagents
 
 from ops_agent.approval import KEY_ENV, SENSITIVE_TOOLS, grant
 
@@ -222,8 +222,9 @@ class OpsAgent:
         active_provider = self.store.get_active()
         self.active_provider_id = active_provider.id
         self.client = AsyncOpenAI(
-            api_key=active_provider.resolve_api_key() or self.settings.openai_api_key,
-            base_url=active_provider.base_url or self.settings.openai_base_url,
+            max_retries=0,
+            api_key=active_provider.resolve_api_key() or "unconfigured",
+            base_url=active_provider.base_url,
         )
         self.model = active_provider.model or self.settings.openai_model
         self.approval_callback = approval_callback or default_cli_approval
@@ -248,7 +249,8 @@ class OpsAgent:
         active = self.store.get_active()
         self.active_provider_id = active.id
         self.client = AsyncOpenAI(
-            api_key=active.resolve_api_key(),
+            max_retries=0,
+            api_key=active.resolve_api_key() or "unconfigured",
             base_url=active.base_url,
         )
         self.model = active.model
@@ -294,11 +296,12 @@ class OpsAgent:
 
         compact_cfg = self.store.get_compact()
         compact_client = AsyncOpenAI(
-            api_key=compact_cfg.resolve_api_key(),
+            max_retries=0,
+            api_key=compact_cfg.resolve_api_key() or "unconfigured",
             base_url=compact_cfg.base_url,
         )
 
-        resp = await compact_client.chat.completions.create(
+        resp = await costs.completion(compact_client, costs.key(compact_cfg),
             model=compact_cfg.model,
             messages=[
                 {
@@ -438,6 +441,7 @@ class OpsAgent:
     async def get_inspection_prompt(self, host: str = "") -> str:
         return f"/inspect {host}".strip()
 
+    @costs.budget_task
     async def ask(
         self,
         user_question: str,
@@ -446,6 +450,7 @@ class OpsAgent:
         on_tool_start: Callable[[str, dict], Awaitable[Any]] | None = None,
         on_tool_end: Callable[[ToolCallTrace], Awaitable[Any]] | None = None,
         on_route: Callable[[list[str], int], Awaitable[Any]] | None = None,
+        *, read_only_host: str | None = None,
     ) -> AgentTurnResult:
         assert self.session is not None
         turn_start = time.perf_counter()
@@ -466,14 +471,14 @@ class OpsAgent:
         main_key = f"{self.active_provider_id}/{self.model}"
         cheap = None if self.enable_thinking else costs.route(self.store, user_question)
         args = (user_question, max_steps, on_token, on_tool_start, on_tool_end, on_route,
-                turn_start, main_key, cheap)
+                turn_start, main_key, cheap, read_only_host)
         if cheap:
-            async with AsyncOpenAI(api_key=cheap.resolve_api_key(), base_url=cheap.base_url) as client:
+            async with AsyncOpenAI(max_retries=0, api_key=cheap.resolve_api_key(), base_url=cheap.base_url) as client:
                 return await self._ask_model(*args, client, cheap.model)
         return await self._ask_model(*args, self.client, self.model)
 
     async def _ask_model(self, user_question, max_steps, on_token, on_tool_start, on_tool_end,
-                         on_route, turn_start, main_key, cheap, client, model):
+                         on_route, turn_start, main_key, cheap, read_only_host, client, model):
         # 如果开启了自动上下文压缩且历史消息超过阈值，先自动做一次摘要压缩
         if not cheap and self.store.auto_compact_enabled and len(self.messages) >= self.store.auto_compact_threshold:
             try:
@@ -492,19 +497,22 @@ class OpsAgent:
             allowed = {"list_hosts", "check_system_health", "check_docker_status",
                        "check_docker_stats", "list_processes", "check_listening_ports"}
             active_tools = [t for t in active_tools if t["function"]["name"] in allowed]
+        if read_only_host is not None:
+            allowed = SUBAGENT_ALLOWED_TOOLS | {"check_service_status", "read_remote_log", "search_runbooks"}
+            active_tools = [t for t in self.openai_tools if t["function"]["name"] in allowed]
         active_names = [t["function"]["name"] for t in active_tools]
         if on_route is not None:
             await on_route(active_names, len(self.openai_tools))
         if self.verbose and len(active_tools) < len(self.openai_tools):
             print(f"[省Token路由] 本轮仅挂载 {len(active_tools)}/{len(self.openai_tools)} 个相关工具: {active_names}")
 
-        for step in range(1, max_steps + 1):
+        for step in range(1, min(8, max_steps) + 1):
             if self.verbose:
                 print(f"\n--- [第 {step} 轮思考] ---")
 
             sent = [self.messages[0], *self.messages[turn_start_idx:]] if cheap else self.messages
             reported = None
-            stream = await client.chat.completions.create(
+            stream = await costs.completion(client, costs.key(cheap) if cheap else main_key,
                 model=model,
                 messages=_model_messages(sent),
                 tools=active_tools,
@@ -592,11 +600,13 @@ class OpsAgent:
 
             for tc in tool_calls:
                 tool_name = tc["function"]["name"]
-                if cheap and tool_name not in active_names:
+                if (cheap or read_only_host is not None) and tool_name not in active_names:
                     self.messages.append({"role": "tool", "tool_call_id": tc["id"], "content": "Read-only route: unavailable"})
                     continue
                 raw_args = tc["function"]["arguments"] or "{}"
                 args = json.loads(raw_args)
+                if read_only_host is not None and tool_name != "search_runbooks":
+                    args["host"] = read_only_host
                 sensitive = self.is_sensitive_tool(tool_name)
 
                 approved_args = None
@@ -626,8 +636,8 @@ class OpsAgent:
                 if tool_name == "dispatch_host_subagents":
                     tool_output = await run_parallel_host_subagents(
                         usage_key=main_key,
-                        client=self.client,
-                        model=self.model,
+                        client=client,
+                        model=model,
                         session=self.session,
                         all_openai_tools=self.openai_tools,
                         host_ids=args.get("host_ids"),

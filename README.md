@@ -114,6 +114,15 @@ docker compose up -d --build
 
 Open `http://127.0.0.1:8000` (bound to localhost by default; mount `~/.ssh/known_hosts` and keys in `docker-compose.yml` as needed).
 
+### Upgrade and access
+
+Back up SQLite before startup. The server migrates session titles and messages to encrypted storage. Back up `config/history.secret` separately or set `OPSPILOT_HISTORY_KEY_FILE`. Loss of this key makes history unreadable. Usage, metrics, audit logs and old backups are outside this migration.
+
+Set a random `OPSPILOT_ADMIN_PASSWORD` (16+ characters) or read the generated `config/console.secret`. Restrict the config directory to the service account. Sessions expire after eight hours. Terminals expire after 15 minutes without input. Use one worker. Remote access requires an explicit password, `OPSPILOT_PUBLIC_ORIGIN=https://ops.example.com` and a trusted HTTPS proxy preserving host and scheme. Keep the backend private.
+
+Enter prices in Costs before using models, including provider tests and summaries. Use zero rates for free models. Default estimated caps are CNY 1/task, 10/day and 100/month (server time). Calls reserve UTF-8 input bytes plus up to 2048 output tokens. Failed calls or missing usage keep their reservations. Set vendor-side limits for billing guarantees. Remote models require HTTPS. Bind environment references to their destination in trusted local configuration. Rebuild the UI and restart the backend after upgrading.
+
+
 ### Option B: Build from Source
 
 Use Python 3.10 or 3.12 and Node.js 22.20+ for the web build.
@@ -164,19 +173,21 @@ python main.py eval
 
 ## Alert-to-RCA Webhook Example
 
-Trigger automated read-only root-cause analysis from Prometheus, Uptime Kuma, or any monitoring script:
+Set OPSPILOT_WEBHOOK_SECRET to a random secret of at least 32 characters on both ends. Incoming alerts are disabled otherwise. Sign the exact bytes. Allow 120 seconds of clock skew, 10 signed requests per minute and one copy of each JSON payload per five minutes. Use a trusted signing relay if necessary. Use one worker. Replay state and throttling reset on restart.
 
-```bash
-curl -X POST http://localhost:8000/api/webhook/alert \
-  -H "Content-Type: application/json" \
-  -d '{
-    "host_id": "test-01",
-    "alert_name": "HighDiskUsage",
-    "severity": "WARNING",
-    "message": "Root partition / exceeded 80% disk usage",
-    "notify": true,
-    "sync": false
-  }'
+```python
+import hashlib, hmac, json, os, time, urllib.request
+
+body = json.dumps({"host_id": "test-01", "alert_name": "HighDiskUsage",
+                   "message": "Root disk above 80%"}).encode()
+ts = str(int(time.time()))
+secret = os.environ["OPSPILOT_WEBHOOK_SECRET"].encode()
+sig = hmac.new(secret, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+request = urllib.request.Request("http://127.0.0.1:8000/api/webhook/alert", body, {
+    "Content-Type": "application/json", "X-OpsPilot-Timestamp": ts,
+    "X-OpsPilot-Signature": sig})
+with urllib.request.urlopen(request, timeout=10) as response:
+    print(response.status)
 ```
 
 ---

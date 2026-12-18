@@ -1,3 +1,4 @@
+import { apiFetch as fetch } from '../auth'
 import type { Completed, HardwareReport } from './HardwarePanel'
 import { useRef, useState } from 'react'
 import { Activity, Loader2 } from 'lucide-react'

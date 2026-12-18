@@ -9,13 +9,24 @@ import json
 import os
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from urllib.parse import urlsplit
 
 from ops_agent.credentials import seal, unseal, write_config
 
 from ops_agent.config import PROJECT_ROOT, load_settings
 
 PROVIDERS_CONFIG_PATH = PROJECT_ROOT / "config" / "providers.json"
+
+
+def validate_endpoint(value):
+    url = urlsplit(value)
+    local = url.hostname in {"localhost", "127.0.0.1", "::1"}
+    if (not url.hostname or url.username is not None or url.query or url.fragment
+            or chr(92) in value or any(c.isspace() for c in value)
+            or not (url.scheme == "https" or (local and url.scheme == "http"))):
+        raise ValueError("Invalid model endpoint")
+    return value
 
 
 class ProviderConfig(BaseModel):
@@ -25,6 +36,8 @@ class ProviderConfig(BaseModel):
     api_key: str = Field(default="", repr=False)
     api_key_env: str = ""
     model: str
+
+    _endpoint = field_validator("base_url")(validate_endpoint)
 
     def resolve_api_key(self) -> str:
         if self.api_key.strip():
@@ -73,7 +86,7 @@ def _bootstrap_default_store() -> ProvidersStore:
             name=default_name,
             base_url=settings.openai_base_url or "https://open.bigmodel.cn/api/coding/paas/v4",
             api_key="",
-            api_key_env="OPENAI_API_KEY",
+            api_key_env="OPENAI_API_KEY" if settings.openai_base_url else "",
             model=settings.openai_model or "glm-5.3-flash",
         )
     }

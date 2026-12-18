@@ -1,3 +1,4 @@
+import { apiFetch as fetch } from '../auth'
 import { Picker } from './Picker'
 import { useEffect, useState, useRef } from 'react'
 import { Activity, Eye, Info, Cpu, HardDrive, RefreshCw, Zap } from 'lucide-react'

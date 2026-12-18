@@ -1,3 +1,4 @@
+import { apiFetch as fetch } from './auth'
 import { useEffect, useState } from 'react'
 import { Picker } from './components/Picker'
 import type { ProvidersResponse } from './types'
@@ -90,6 +91,15 @@ export function Costs({providers,en}:{providers:ProvidersResponse;en:boolean}) {
       update({rates:next})
     }}/>)}</div>)}</div>
     <p className="text-xs leading-5 text-zinc-400">{t('从启用记录起，按当前单价重算。缓存留空按输入价。节省 = 成功巡检次数 × 原平均费用 + 经济模型用量按当时主模型计价的差额。仅供估算，不含外部 MCP 客户端费用。','Current prices apply to all recorded usage. Cached defaults to input. Savings combine successful local checks at your baseline and the same economy usage priced at the original primary rates. External MCP clients excluded.')}</p>
+    <h2 className="text-lg font-semibold">{t('模型预算上限（元）','Model budgets (CNY)')}</h2>
+    <div className="grid gap-4 sm:grid-cols-3">
+      {(['task_limit','day_limit','month_limit'] as const).map((k,i)=>
+        <label key={k}>{[t('每次任务','Per task'),t('每日','Daily'),t('每月','Monthly')][i]}
+          <input className={field} type="number" min="0" step="any" value={policy[k]}
+            onChange={e=>update({[k]:Number(e.target.value)})}/>
+        </label>)}
+    </div>
+    <p className="text-xs text-zinc-400">{t('按输入字节和输出上限预留，返回用量后结算。缺少价格时暂停模型调用。零 Token 巡检不受影响。','Estimated usage is reserved before each call. Missing rates block model calls. Local checks remain available.')}</p>
     <button className="rounded-md bg-emerald-400 px-4 py-2 font-medium text-black" onClick={save}>{t('保存设置','Save settings')}</button> <span role="status">{note}</span>
   </div></div>
 }

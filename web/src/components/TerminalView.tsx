@@ -99,7 +99,7 @@ export function TerminalView({ lang, visible, hosts, initialHostId, onSendToAI }
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const wsUrl = `${proto}//${window.location.host}/api/terminal/${encodeURIComponent(selectedHost)}`
     setStatus('connecting')
-    const ws = new WebSocket(wsUrl)
+    const ws = new WebSocket(wsUrl, ['opspilot', sessionStorage.getItem('ops-token') || 'expired'])
     wsRef.current = ws
 
     ws.onopen = () => {

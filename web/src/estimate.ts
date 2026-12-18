@@ -1,6 +1,6 @@
 export type Row = {kind:string; model:string; baseline:string; calls:number; prompt:number; completion:number; cached:number; missing:number}
 type Rate = {input:number|null; output:number|null; cached:number|null}
-export type Policy = {rates:Record<string,Rate>; inspection:number|null; economy:string}
+export type Policy = {task_limit:number; day_limit:number; month_limit:number; rates:Record<string,Rate>; inspection:number|null; economy:string}
 export function estimate(rows:Row[], {rates,inspection}:Policy) {
   const cost = (r:Row,k:string) => {
     const p = rates[k]

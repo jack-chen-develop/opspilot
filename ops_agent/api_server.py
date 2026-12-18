@@ -14,8 +14,8 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Request, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from ops_agent import access
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from openai import AsyncOpenAI
@@ -161,6 +161,9 @@ async def _web_approval_callback(tool_name: str, args: dict) -> bool:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    access.password()
+    from ops_agent.storage import migrate_history
+    migrate_history()
     agent = OpsAgent(
         approval_callback=_web_approval_callback,
         enable_thinking=False,
@@ -184,12 +187,19 @@ async def credential_error(request, exc: CredentialError):
     return JSONResponse(status_code=503, content={"detail": "凭据不可用，请检查 OPSPILOT_KEY_FILE 及配置。"})
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(access.ConsoleGuard)
+app.post("/api/login")(access.login)
+
+
+@app.post("/api/logout")
+async def logout(request: Request):
+    access.sessions.pop(request.headers["authorization"][7:], None)
+    return {"ok": True}
+
+
+@app.exception_handler(costs.BudgetError)
+async def budget_error(request, exc):
+    return JSONResponse({"detail":str(exc)}, status_code=429)
 
 
 @app.get("/api/info")
@@ -241,6 +251,16 @@ async def get_hosts():
     return {"default_host": inv.default_host, "hosts": items}
 
 
+def _same_host(body, existing):
+    same = existing and (existing.hostname, existing.port, existing.user) == (
+        body.hostname.strip(), body.port, body.user.strip() or "root")
+    if body.password_env.strip() and (not same or existing.password_env != body.password_env.strip()):
+        raise HTTPException(400, "请在本机 hosts.json 中为此主机配置密码环境变量")
+    if existing and not same and existing.password and not body.password.strip():
+        raise HTTPException(400, "主机地址或用户已更改，请重新输入凭据")
+    return same
+
+
 @app.post("/api/hosts")
 async def api_upsert_host(body: HostUpsert):
     hid = re.sub(r"[^a-zA-Z0-9._-]", "-", body.host_id.strip())
@@ -279,10 +299,11 @@ async def api_test_host_connection(body: HostTestRequest):
 
     inv = load_inventory()
     existing = inv.hosts.get(body.host_id.strip()) if body.host_id.strip() else None
+    same = _same_host(body, existing)
     final_password = body.password.strip()
     if not final_password and body.password_env.strip():
         final_password = os.getenv(body.password_env.strip(), "").strip()
-    if not final_password and existing is not None:
+    if not final_password and same:
         final_password = existing.resolve_password()
 
     def _do_test():
@@ -567,6 +588,8 @@ async def chat_stream(req: ChatRequest):
                             "session_usage": session_usage,
                         }
                     )
+                except costs.BudgetError as exc:
+                    await queue.put({"type":"error", "message":str(exc)})
                 except Exception:
                     await queue.put({"type": "error", "message": "请求处理失败，请检查服务配置。"})
                 finally:
@@ -679,7 +702,19 @@ async def api_upsert_provider(body: ProviderUpsert):
         raise HTTPException(status_code=400, detail="Provider ID 不能为空")
     store = load_providers_store()
     existing = store.providers.get(pid)
-    # 编辑已有配置时，如果 api_key 留空则保留原密码，防止误清空
+    from ops_agent.providers import validate_endpoint
+    try:
+        endpoint = validate_endpoint(body.base_url.strip())
+    except ValueError as exc:
+        raise HTTPException(400, "远程模型需要 HTTPS，本机模型可使用 HTTP") from exc
+    same = existing and existing.base_url.rstrip("/") == endpoint.rstrip("/")
+    if body.api_key_env.strip() and not any(
+        p.base_url.rstrip("/") == endpoint.rstrip("/") and p.api_key_env == body.api_key_env.strip()
+        for p in store.providers.values()
+    ):
+        raise HTTPException(400, "请在本机 providers.json 中绑定此地址的密钥环境变量")
+    if existing and not same and not body.api_key.strip():
+        raise HTTPException(400, "模型地址已变更，请重新输入密钥并清空旧环境变量")
     final_key = body.api_key.strip() if body.api_key.strip() else (existing.api_key if existing else "")
     store.providers[pid] = ProviderConfig(
         id=pid,
@@ -747,16 +782,19 @@ async def api_test_provider(provider_id: str):
         return {"ok": False, "error": "未配置 API Key"}
     t0 = time.perf_counter()
     try:
-        test_client = AsyncOpenAI(api_key=api_key, base_url=cfg.base_url)
-        resp = await test_client.chat.completions.create(
+        test_client = AsyncOpenAI(max_retries=0, api_key=api_key, base_url=cfg.base_url)
+        resp = await costs.completion(test_client, costs.key(cfg),
             model=cfg.model,
             messages=[{"role": "user", "content": "Reply with OK"}],
             max_tokens=8,
             extra_body={"thinking": {"type": "disabled"}},
         )
         ms = int((time.perf_counter() - t0) * 1000)
+        costs.record("test", costs.key(cfg), usage=resp.usage)
         reply = (resp.choices[0].message.content or "").strip()
         return {"ok": True, "latency_ms": ms, "reply": reply[:60]}
+    except costs.BudgetError as exc:
+        return {"ok": False, "error": str(exc)}
     except Exception:
         return {"ok": False, "error": "模型连接测试失败，请检查服务地址、模型名称及凭据。"}
 
@@ -773,7 +811,10 @@ async def _investigate_alert(payload: AlertWebhookPayload) -> dict:
         return {"ok": False, "error": "Agent 未初始化"}
 
     inv = load_inventory()
-    target_host = payload.host_id.strip() or inv.default_host
+    try:
+        target_host = inv.get_host(payload.host_id.strip()).host_id
+    except ValueError:
+        return {"ok": False, "error": "未知或禁用的主机"}
     title = f"[Alert:{payload.severity}] {payload.alert_name}"[:32]
     created = create_chat_session(title=title)
     sid = created["id"]
@@ -792,7 +833,7 @@ async def _investigate_alert(payload: AlertWebhookPayload) -> dict:
         agent.approval_callback = lambda name, args: False
         try:
             _load_session_into_agent(agent, sid)
-            result = await agent.ask(prompt, max_steps=6)
+            result = await agent.ask(prompt, max_steps=6, read_only_host=target_host)
             usage_dict = {
                 "prompt_tokens": result.usage.prompt_tokens,
                 "completion_tokens": result.usage.completion_tokens,
@@ -871,7 +912,7 @@ async def web_ssh_terminal(websocket: WebSocket, host_id: str):
     原生 Web SSH 交互终端（WebSocket <-> Paramiko PTY）：
     独立 SSH 会话，支持完整 xterm-256color、Ctrl+C、vim/top、动态窗口缩放（resize_pty）。
     """
-    await websocket.accept()
+    await websocket.accept(subprotocol="opspilot")
     inv = load_inventory()
     try:
         cfg = inv.get_host(host_id)
@@ -946,7 +987,11 @@ async def web_ssh_terminal(websocket: WebSocket, host_id: str):
     reader_task = asyncio.create_task(pump_ssh_to_ws())
     try:
         while not stop_event.is_set():
-            raw = await websocket.receive_text()
+            remaining = websocket.scope["session_expiry"] - time.monotonic()
+            raw = await asyncio.wait_for(websocket.receive_text(), min(900, remaining))
+            if not access.valid(websocket.scope["subprotocols"][1], websocket.headers["host"]):
+                await websocket.close(code=1008)
+                break
             try:
                 msg = json.loads(raw)
             except json.JSONDecodeError:
@@ -961,6 +1006,8 @@ async def web_ssh_terminal(websocket: WebSocket, host_id: str):
                 cols = max(20, min(int(msg.get("cols", 120)), 400))
                 rows = max(8, min(int(msg.get("rows", 32)), 150))
                 channel.resize_pty(width=cols, height=rows)
+    except asyncio.TimeoutError:
+        await websocket.close(code=1008)
     except WebSocketDisconnect:
         pass
     except Exception:

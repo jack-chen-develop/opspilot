@@ -1,3 +1,4 @@
+import { apiFetch as fetch } from '../auth'
 import { Picker } from './Picker'
 import { useState } from 'react'
 import { Check, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
@@ -51,11 +52,15 @@ export function SettingsView({ lang, data, onRefresh, onPrefsChange }: Props) {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    await fetch('/api/providers', {
+    const saved = await fetch('/api/providers', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(form),
     })
+    if (!saved.ok) {
+      alert((await saved.json()).detail || 'Save failed')
+      return
+    }
     setShowModal(false)
     await onRefresh()
   }

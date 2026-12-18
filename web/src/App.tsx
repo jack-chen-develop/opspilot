@@ -1,3 +1,4 @@
+import { apiFetch as fetch } from './auth'
 import { Costs } from './Costs'
 import { Wallet } from 'lucide-react'
 import { Picker } from './components/Picker'
@@ -407,6 +408,13 @@ export default function App() {
               </div>
               <span className="text-sm font-semibold tracking-tight text-zinc-100">OpsPilot</span>
             </div>
+            <button className="text-xs text-zinc-400 hover:text-white" onClick={async () => {
+              try { await fetch('/api/logout', {method:'POST'}) }
+              finally {
+                sessionStorage.removeItem('ops-token')
+                window.dispatchEvent(new Event('ops-login'))
+              }
+            }}>{lang === 'en' ? 'Sign out' : '退出'}</button>
             <button
               onClick={toggleLang}
               className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 transition hover:border-zinc-700 hover:text-zinc-200"

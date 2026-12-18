@@ -1,3 +1,4 @@
+import { apiFetch as fetch } from '../auth'
 import { HardwarePanel, type Completed } from './HardwarePanel'
 import { DeepCheck } from './DeepCheck'
 import { useState } from 'react'
@@ -139,7 +140,7 @@ export function HostsView({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    await fetch('/api/hosts', {
+    const saved = await fetch('/api/hosts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -155,6 +156,10 @@ export function HostsView({
           .filter(Boolean),
       }),
     })
+    if (!saved.ok) {
+      alert((await saved.json()).detail || 'Save failed')
+      return
+    }
     setShowModal(false)
     await onRefreshHosts()
   }

@@ -122,6 +122,14 @@ docker compose up -d --build
 
 启动后访问 `http://127.0.0.1:8000`（默认仅监听本机回环地址，可按需在 `docker-compose.yml` 中只读挂载 `~/.ssh/known_hosts` 和私钥）。
 
+### 升级与安全设置
+
+- 首次启动前备份 SQLite 数据库。服务启动时在事务中加密旧会话的标题、模型消息和界面消息。单独备份 `config/history.secret`，丢失后无法恢复加密会话。可通过 `OPSPILOT_HISTORY_KEY_FILE` 指定独立的密钥路径。用量、时间、巡检指标、审计和旧备份不在加密范围。
+- 设置至少 16 字符的随机 `OPSPILOT_ADMIN_PASSWORD`，未设置时读取自动生成的 `config/console.secret`。限制配置目录仅服务账号可访问。每个标签页使用独立 Bearer 令牌，八小时过期，SSH 终端十五分钟无输入断开。单进程运行，重启后重新登录。远程部署必须显式设置密码及 `OPSPILOT_PUBLIC_ORIGIN=https://ops.example.com`，由可信 HTTPS 反向代理保留 Host 和协议，禁止直接暴露后端。不要把配置目录作为静态资源发布。
+- 登录费用看板后填写模型价格，免费模型两项填 0。默认每任务 1 元、每天 10 元、每月 100 元，按服务器本地时间累计。每轮调用按 UTF-8 字节和最多 2048 个输出 Token 预留，失败或缺失用量保留额度。实际账单受供应商计费方式影响，建议同步设置供应商硬限额。所有内置模型调用（含测试和摘要）都需定价，外部 MCP 客户端自行计费。
+- 远程模型仅支持 HTTPS，本机支持 HTTP。环境变量引用需先在受信任的本地配置文件中绑定对应地址。升级后请重新构建前端并重启后端。
+
+
 ### 方式二：从源码启动
 
 建议使用 Python 3.10 或 3.12，构建 Web 前端请使用 Node.js 22.20 或更高版本。
@@ -172,19 +180,21 @@ python main.py eval
 
 ## 🚨 Webhook 告警自动根因分析（Alert-to-RCA）示例
 
-可直接对接 Prometheus Alertmanager、Uptime Kuma 或任意监控脚本：
+配置至少 32 个字符的随机 OPSPILOT_WEBHOOK_SECRET，未配置时拒绝入站告警。发送端和服务端使用同一个密钥。时间戳允许偏差 120 秒，相同 JSON 五分钟内去重，每分钟最多 10 次有效签名请求。监控工具无法签名时请使用可信转发器。单进程运行，重启会清除签名去重和限流状态。
 
-```bash
-curl -X POST http://localhost:8000/api/webhook/alert \
-  -H "Content-Type: application/json" \
-  -d '{
-    "host_id": "test-01",
-    "alert_name": "HighDiskUsage",
-    "severity": "WARNING",
-    "message": "Root partition / exceeded 80% disk usage",
-    "notify": true,
-    "sync": false
-  }'
+```python
+import hashlib, hmac, json, os, time, urllib.request
+
+body = json.dumps({"host_id": "test-01", "alert_name": "HighDiskUsage",
+                   "message": "Root disk above 80%"}).encode()
+ts = str(int(time.time()))
+secret = os.environ["OPSPILOT_WEBHOOK_SECRET"].encode()
+sig = hmac.new(secret, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+request = urllib.request.Request("http://127.0.0.1:8000/api/webhook/alert", body, {
+    "Content-Type": "application/json", "X-OpsPilot-Timestamp": ts,
+    "X-OpsPilot-Signature": sig})
+with urllib.request.urlopen(request, timeout=10) as response:
+    print(response.status)
 ```
 
 ---

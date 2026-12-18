@@ -70,15 +70,15 @@ async def run_host_subagent(
 
     final_summary = ""
     for _ in range(max_steps):
-        resp = await client.chat.completions.create(
+        from ops_agent import costs
+        resp = await costs.completion(client, usage_key or model,
             model=model,
             messages=local_messages,
             tools=readonly_tools,
             temperature=0.1,
             extra_body={"thinking": {"type": "disabled"}},
         )
-        from ops_agent.costs import record
-        record("subagent", usage_key or model, usage=resp.usage)
+        costs.record("subagent", usage_key or model, usage=resp.usage)
         if resp.usage:
             total_tokens += (resp.usage.prompt_tokens or 0) + (resp.usage.completion_tokens or 0)
 
@@ -109,7 +109,9 @@ async def run_host_subagent(
         async def _exec_one(tc):
             name = tc.function.name
             args = json.loads(tc.function.arguments or "{}")
-            args.setdefault("host", host_id)
+            if name not in SUBAGENT_ALLOWED_TOOLS:
+                return tc.id, "Tool unavailable in read-only mode"
+            args["host"] = host_id
             tools_used.append(name)
             res = await session.call_tool(name, args)
             return tc.id, _extract_text(res)
@@ -147,6 +149,7 @@ async def run_parallel_host_subagents(
     else:
         targets = [h.host_id for h in inv.enabled_hosts()]
 
+    targets = list(dict.fromkeys(targets))
     if not targets:
         return "没有可用的已启用主机。"
 

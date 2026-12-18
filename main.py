@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from ops_agent.agent import OpsAgent
+from ops_agent.costs import BudgetError
 from ops_agent.audit import print_recent_audit_logs
 from ops_agent.config import load_inventory
 from ops_agent.mcp_server import run_server
@@ -40,7 +41,10 @@ async def run_chat(single_question: str = "") -> None:
                 parts = single_question.split()
                 host = parts[1] if len(parts) > 1 else ""
                 single_question = await agent.get_inspection_prompt(host=host)
-            await agent.ask(single_question)
+            try:
+                await agent.ask(single_question)
+            except BudgetError as exc:
+                print(exc)
             return
 
         print("\n快捷指令：")
@@ -122,7 +126,10 @@ async def run_chat(single_question: str = "") -> None:
                 user_input = await agent.get_inspection_prompt(host=host)
                 print(f"[已加载巡检模板]\n{user_input}")
 
-            await agent.ask(user_input)
+            try:
+                await agent.ask(user_input)
+            except BudgetError as exc:
+                print(exc)
 
 
 def build_parser() -> argparse.ArgumentParser:
