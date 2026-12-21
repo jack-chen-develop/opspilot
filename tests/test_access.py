@@ -142,7 +142,12 @@ class PasswordCacheTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.secret = Path(tmp.name) / "console.secret"
-        self.secret.write_text("first-password-0123456789")
+        self._write_secret("first-password-0123456789")
+
+    def _write_secret(self, content: str) -> None:
+        """写入测试密码文件并保持 0o600 权限（access 在 POSIX 上强制校验）。"""
+        self.secret.write_text(content)
+        os.chmod(self.secret, 0o600)
 
     def test_password_file_cached_until_mtime_changes(self):
         with patch.object(access, "PASSWORD_FILE", self.secret), \
@@ -151,14 +156,14 @@ class PasswordCacheTests(unittest.TestCase):
             stat_before = self.secret.stat()
             self.assertEqual(access.password(), "first-password-0123456789")
             # 覆盖为同长度新密码，但把 mtime 复位 → (mtime, size) 未变 → 命中缓存
-            self.secret.write_text("second-password-012345678")
+            self._write_secret("second-password-012345678")
             os.utime(self.secret, ns=(stat_before.st_atime_ns, stat_before.st_mtime_ns))
             self.assertEqual(access.password(), "first-password-0123456789")
             # mtime 前进 → 自动重新读取
             os.utime(self.secret, ns=(stat_before.st_atime_ns, stat_before.st_mtime_ns + 1_000_000_000))
             self.assertEqual(access.password(), "second-password-012345678")
             # size 变化（mtime 保持新值不变位）也触发刷新
-            self.secret.write_text("third-password-0123456789-xy")
+            self._write_secret("third-password-0123456789-xy")
             self.assertEqual(access.password(), "third-password-0123456789-xy")
 
     def test_env_password_takes_precedence_without_file_io(self):

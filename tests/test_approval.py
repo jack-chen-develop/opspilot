@@ -51,23 +51,21 @@ s.run_server()
 """
         params = StdioServerParameters(command=sys.executable, args=["-c", code],
                                        env={KEY_ENV: "test"})
-        # addAsyncCleanup guarantees LIFO teardown even when an assertion fails
-        # mid-test: the ClientSession closes BEFORE the stdio transport, so the
-        # anyio task group never tears down an in-flight session (which would
-        # otherwise leave "Task was destroyed but it is pending" /
-        # "unclosed transport" warnings behind).
-        transport = stdio_client(params)
-        streams = await transport.__aenter__()
-        self.addAsyncCleanup(transport.__aexit__, None, None, None)
-        session_cm = ClientSession(*streams)
-        session = await session_cm.__aenter__()
-        self.addAsyncCleanup(session_cm.__aexit__, None, None, None)
-        await session.initialize()
-        for name in SENSITIVE_TOOLS:
-            args = REMOTE[name]
-            meta = grant("test", name, args)
-            result = await session.call_tool(name, args, meta=meta)
-            self.assertFalse(result.isError, result.content)
-            self.assertEqual(result.content[0].text, "approved fixture")
-            denied = await session.call_tool(name, args, meta=meta)
-            self.assertTrue(denied.isError)
+        # stdio_client / ClientSession are anyio task-group context managers:
+        # they MUST be exited in the same asyncio Task that entered them, so
+        # do NOT move their teardown into addAsyncCleanup (which runs in a
+        # different task and triggers anyio's "Attempted to exit cancel scope
+        # in a different task" error). Nested async with inside the test body
+        # keeps enter/exit in one task and still tears down deterministically
+        # when an assertion fails, closing the session before the transport.
+        async with stdio_client(params) as streams:
+            async with ClientSession(*streams) as session:
+                await session.initialize()
+                for name in SENSITIVE_TOOLS:
+                    args = REMOTE[name]
+                    meta = grant("test", name, args)
+                    result = await session.call_tool(name, args, meta=meta)
+                    self.assertFalse(result.isError, result.content)
+                    self.assertEqual(result.content[0].text, "approved fixture")
+                    denied = await session.call_tool(name, args, meta=meta)
+                    self.assertTrue(denied.isError)
