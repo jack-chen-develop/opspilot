@@ -16,6 +16,7 @@ config/providers.json
 
 # 本地运行数据（审计日志、个人经验库、SQLite 数据库、Chainlit 临时文件）
 audit.jsonl
+audit.jsonl.*
 memory/
 data/
 .files/
