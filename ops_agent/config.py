@@ -29,6 +29,8 @@ class HostConfig(BaseModel):
     description: str = ""
     allowed_log_dirs: list[str] = Field(default_factory=lambda: ["/var/log"])
     allowed_services: list[str] = Field(default_factory=lambda: ["docker", "nginx"])
+    # 主机级附加危险命令黑名单（正则，可选）：在通用规则之上叠加生效
+    blocked_command_patterns: list[str] = Field(default_factory=list)
     enabled: bool = True
 
     def resolve_password(self) -> str:
@@ -118,6 +120,7 @@ def save_inventory(inventory: HostsInventory) -> None:
                 "description": cfg.description,
                 "allowed_log_dirs": cfg.allowed_log_dirs,
                 "allowed_services": cfg.allowed_services,
+                "blocked_command_patterns": cfg.blocked_command_patterns,
                 "enabled": cfg.enabled,
             }
             for hid, cfg in inventory.hosts.items()
