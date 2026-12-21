@@ -51,13 +51,23 @@ s.run_server()
 """
         params = StdioServerParameters(command=sys.executable, args=["-c", code],
                                        env={KEY_ENV: "test"})
-        async with stdio_client(params) as streams, ClientSession(*streams) as session:
-            await session.initialize()
-            for name in SENSITIVE_TOOLS:
-                args = REMOTE[name]
-                meta = grant("test", name, args)
-                result = await session.call_tool(name, args, meta=meta)
-                self.assertFalse(result.isError, result.content)
-                self.assertEqual(result.content[0].text, "approved fixture")
-                denied = await session.call_tool(name, args, meta=meta)
-                self.assertTrue(denied.isError)
+        # addAsyncCleanup guarantees LIFO teardown even when an assertion fails
+        # mid-test: the ClientSession closes BEFORE the stdio transport, so the
+        # anyio task group never tears down an in-flight session (which would
+        # otherwise leave "Task was destroyed but it is pending" /
+        # "unclosed transport" warnings behind).
+        transport = stdio_client(params)
+        streams = await transport.__aenter__()
+        self.addAsyncCleanup(transport.__aexit__, None, None, None)
+        session_cm = ClientSession(*streams)
+        session = await session_cm.__aenter__()
+        self.addAsyncCleanup(session_cm.__aexit__, None, None, None)
+        await session.initialize()
+        for name in SENSITIVE_TOOLS:
+            args = REMOTE[name]
+            meta = grant("test", name, args)
+            result = await session.call_tool(name, args, meta=meta)
+            self.assertFalse(result.isError, result.content)
+            self.assertEqual(result.content[0].text, "approved fixture")
+            denied = await session.call_tool(name, args, meta=meta)
+            self.assertTrue(denied.isError)
