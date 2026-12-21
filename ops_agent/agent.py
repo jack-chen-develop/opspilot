@@ -27,6 +27,7 @@ from mcp.client.stdio import stdio_client
 from openai import AsyncOpenAI
 
 from ops_agent.audit import write_audit_log
+from ops_agent.command_guard import validate_command
 from ops_agent.config import AppSettings, load_settings
 from ops_agent.providers import ProviderConfig, load_providers_store
 from ops_agent.subagent import SUBAGENT_ALLOWED_TOOLS, run_parallel_host_subagents
@@ -184,6 +185,23 @@ def _safe_start(messages, start):
     while start > 1 and messages[start]["role"] == "tool":
         start -= 1
     return start
+
+
+def _blocked_command_reason(tool_name: str, args: dict) -> str | None:
+    """对携带命令文本的敏感工具调用做黑名单预校验（与 mcp_server 同一实现）。
+
+    命中时直接拒绝并返回原因文案；放行返回 None。主机级附加黑名单
+    （hosts.json 的 blocked_command_patterns）一并叠加生效。
+    """
+    if tool_name != "run_ssh_command" or not isinstance(args.get("command"), str):
+        return None
+    extra: list[str] = []
+    try:
+        cfg = load_inventory().get_host(args.get("host") or "")
+        extra = list(getattr(cfg, "blocked_command_patterns", None) or [])
+    except Exception:
+        pass
+    return validate_command(args["command"], extra)
 
 
 def _model_messages(messages):
@@ -611,6 +629,22 @@ class OpsAgent:
 
                 approved_args = None
                 if sensitive:
+                    # 先做危险命令硬校验（与 mcp_server 同一黑名单实现）：
+                    # 被拦截的命令不进入人工审批，也不消耗一次性审批凭据；
+                    # 审批通过后 MCP 侧还会再校验一次（纵深防御）。
+                    blocked_reason = _blocked_command_reason(tool_name, args)
+                    if blocked_reason:
+                        tool_output = blocked_reason
+                        if self.verbose:
+                            print(f"[安全拦截] {tool_output}")
+                        write_audit_log(self.model, tool_name, args, True, False, 0, tool_output,
+                                        event="command_blocked")
+                        trace = ToolCallTrace(tool_name, args, True, False, 0, tool_output)
+                        traces.append(trace)
+                        if on_tool_end is not None:
+                            await on_tool_end(trace)
+                        self.messages.append({"role": "tool", "tool_call_id": tc["id"], "content": tool_output})
+                        continue
                     approved_args = args.copy()
                     res_approval = self.approval_callback(tool_name, args)
                     approved = await res_approval if inspect.isawaitable(res_approval) else res_approval

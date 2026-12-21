@@ -193,7 +193,7 @@ app.post("/api/login")(access.login)
 
 @app.post("/api/logout")
 async def logout(request: Request):
-    access.sessions.pop(request.headers["authorization"][7:], None)
+    access.remove_session(request.headers["authorization"][7:])
     return {"ok": True}
 
 

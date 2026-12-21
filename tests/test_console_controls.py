@@ -27,7 +27,8 @@ class Controls(unittest.IsolatedAsyncioTestCase):
             patch.object(access, "sessions", {}),
             patch.object(access, "seen", {}),
             patch.object(access, "alerts", access.deque()),
-            patch.object(access, "failures", access.deque()),
+            patch.object(access, "failures", {}),
+            patch.object(access, "all_failures", access.deque()),
         ):
             item.start()
             self.addCleanup(item.stop)

@@ -51,13 +51,21 @@ s.run_server()
 """
         params = StdioServerParameters(command=sys.executable, args=["-c", code],
                                        env={KEY_ENV: "test"})
-        async with stdio_client(params) as streams, ClientSession(*streams) as session:
-            await session.initialize()
-            for name in SENSITIVE_TOOLS:
-                args = REMOTE[name]
-                meta = grant("test", name, args)
-                result = await session.call_tool(name, args, meta=meta)
-                self.assertFalse(result.isError, result.content)
-                self.assertEqual(result.content[0].text, "approved fixture")
-                denied = await session.call_tool(name, args, meta=meta)
-                self.assertTrue(denied.isError)
+        # stdio_client / ClientSession are anyio task-group context managers:
+        # they MUST be exited in the same asyncio Task that entered them, so
+        # do NOT move their teardown into addAsyncCleanup (which runs in a
+        # different task and triggers anyio's "Attempted to exit cancel scope
+        # in a different task" error). Nested async with inside the test body
+        # keeps enter/exit in one task and still tears down deterministically
+        # when an assertion fails, closing the session before the transport.
+        async with stdio_client(params) as streams:
+            async with ClientSession(*streams) as session:
+                await session.initialize()
+                for name in SENSITIVE_TOOLS:
+                    args = REMOTE[name]
+                    meta = grant("test", name, args)
+                    result = await session.call_tool(name, args, meta=meta)
+                    self.assertFalse(result.isError, result.content)
+                    self.assertEqual(result.content[0].text, "approved fixture")
+                    denied = await session.call_tool(name, args, meta=meta)
+                    self.assertTrue(denied.isError)

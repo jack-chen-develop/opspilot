@@ -23,32 +23,23 @@ except ImportError:
 from ops_agent import hardware
 from ops_agent.approval import ApprovalGate, KEY_ENV
 from ops_agent.audit import write_audit_log
+from ops_agent.command_guard import DANGEROUS_COMMAND_PATTERNS, validate_command
 from ops_agent.config import HostConfig, load_inventory
 from ops_agent.memory import search_runbooks as _search_runbooks
 from ops_agent.memory import upsert_runbook as _upsert_runbook
 from ops_agent.ssh_pool import ssh_pool
 from ops_agent.storage import query_metric_snapshots as _query_metric_snapshots
 
-# 高危毁灭性命令黑名单（即使人工误点同意，底层也绝对禁止执行）
-DANGEROUS_COMMAND_PATTERNS = [
-    r"\brm\s+-[^\n]*r[^\n]*f[^\n]*\s+/(\s|$|\*)",  # rm -rf / 或 rm -rf /*
-    r"\bmkfs(\.[a-z0-9]+)?\b",                      # 格式化磁盘
-    r"\bdd\s+if=",                                  # 底层磁盘覆写
-    r"\b(shutdown|reboot|poweroff|halt|init\s+[06])\b",
-    r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:",   # Fork 炸弹
-    r"\bchmod\s+-R\s+777\s+/(\s|$)",                # 破坏根目录权限
-    r">\s*/dev/sd[a-z]",                            # 覆写块设备
-]
+# 高危毁灭性命令黑名单（即使人工误点同意，底层也绝对禁止执行）。
+# 实现与规则见 ops_agent/command_guard.py：黑名单只是纵深防御的兜底，
+# 人工审批（Human-in-the-loop）仍是核心防线。
+__all__ = ["DANGEROUS_COMMAND_PATTERNS", "validate_command", "run_server"]
 
 
-def _validate_ssh_command(command: str) -> str | None:
-    cmd = command.strip()
-    if not cmd:
-        return "错误：命令不能为空。"
-    for pattern in DANGEROUS_COMMAND_PATTERNS:
-        if re.search(pattern, cmd, flags=re.IGNORECASE):
-            return f"安全拦截：检测到高危破坏性命令（匹配黑名单规则 `{pattern}`），系统已硬性禁止执行！"
-    return None
+def _host_blocked_patterns(host_cfg: HostConfig | None) -> list[str]:
+    """主机级附加黑名单（config/hosts.json 可选字段 blocked_command_patterns）。"""
+    return list(getattr(host_cfg, "blocked_command_patterns", None) or [])
+
 
 mcp = MCPServer(
     name="multi-host-ops-mcp",
@@ -431,16 +422,22 @@ def run_ssh_command(
     host: HostId = "",
 ) -> str:
     """[敏感操作] 仅在专用工具无法满足需求时，通过 OpsAgent 审批执行一条远程命令。返回退出码和输出或错误。独立服务拒绝执行。"""
-    _authorize("run_ssh_command", host=host, command=command, reason=reason)
     cfg, err = _resolve_host(host)
-    if err or cfg is None:
-        return err or "未知主机错误"
+
+    # 先校验危险命令（含主机级附加黑名单），再执行审批授权：
+    # 被拦截的命令不进入人工审批流程，也不消耗一次性审批 nonce。
+    c_err = validate_command(command, _host_blocked_patterns(cfg))
+    if c_err:
+        return c_err
 
     if not reason.strip():
         return "错误：请填写执行命令的原因。"
-    c_err = _validate_ssh_command(command)
-    if c_err:
-        return c_err
+
+    # 审批授权：即使主机不可达，未授权调用也必须先被审批门拒绝并审计。
+    _authorize("run_ssh_command", host=host, command=command, reason=reason)
+
+    if err or cfg is None:
+        return err or "未知主机错误"
 
     res = ssh_pool.exec_command(cfg, command, timeout=25)
     if "error" in res:
